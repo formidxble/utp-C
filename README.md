@@ -73,7 +73,7 @@ todo de nuevo. Siempre se puede descargar como .xlsx (*Archivo → Descargar*).
    `_rev`, `_del`, `_por` (no las borres) y crea la pestaña `usuarios` contigo como `admin`.
 2. **ID de cliente Google.** En <https://console.cloud.google.com> crea un proyecto → *APIs y servicios → Pantalla de
    consentimiento* tipo **Interno** (cuenta del colegio) → *Credenciales → Crear credenciales → ID de cliente de OAuth →
-   Aplicación web*. En **Orígenes autorizados de JavaScript** agrega `https://for-mi-da-ble.github.io`.
+   Aplicación web*. En **Orígenes autorizados de JavaScript** agrega `https://formidxble.github.io`.
 3. **Conecta el script con ese ID.** En Apps Script: *Configuración del proyecto → Propiedades de la secuencia de comandos* →
    edita `GOOGLE_CLIENT_ID` y pega el ID.
 4. **Publica la API.** *Implementar → Nueva implementación → Aplicación web* · Ejecutar como: **Yo** · Quién tiene acceso:
