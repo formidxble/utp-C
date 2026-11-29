@@ -24,11 +24,13 @@ const sandbox = { console, JSON, Date, Math, String, Number, Object, Array, enco
     const t = decodeURIComponent(u.split('id_token=')[1]).split('.'); let c = null; try { c = JSON.parse(Buffer.from(t[1], 'base64url').toString()); } catch { }
     const ok = c && t[2] === 'ok'; return { getResponseCode: () => ok ? 200 : 400, getContentText: () => JSON.stringify(c) }; } },
   ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ t, setMimeType() { return this; } }) } };
-vm.createContext(sandbox); vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script/Code.gs'), 'utf8'), sandbox);
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/reservas-reglas.js'), 'utf8'), sandbox); // = Reservas.gs en el proyecto de Apps Script
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'apps-script/Code.gs'), 'utf8'), sandbox);
 if (process.env.PREFILL) { // como la Hoja real: pestañas con datos, sin columnas de control
   const ev = ss.insertSheet('02_Eventos_Calendario'); ev.d = [['id', 'fecha', 'titulo', 'hora', 'mensual', 'seccion', 'especial', 'detalle', 'jornada', 'area', 'cursos', 'espacio_id', 'responsable', 'origen'], ['EV-A', '2026-11-12', 'SIMCE 2° medio', '', 'SI', 'ESTUDIANTES', 'NO', '== E. Media\n08:00 | 2° A | Ingreso |', 'MANANA', 'UTP', '', '', '', 'Calendario anual'], ['EV-B', '2026-11-13', 'Feriado', '', 'SI', 'ESTUDIANTES', 'SI', '', 'AMBAS', 'UTP', '', '', '', 'Calendario anual']];
   ss.insertSheet('VISTA_NOVIEMBRE').d = [['NOVIEMBRE']]; }
-sandbox.instalar(); props.GOOGLE_CLIENT_ID = CID;
+sandbox.instalar(); props.GOOGLE_CLIENT_ID = CID; props.DOMINIO = 'colegio.test'; // cuentas de la nómina con este dominio: rol docente / encargado
 sheets.usuarios.appendRow(['editor@colegio.test', 'editor', '']); sheets.usuarios.appendRow(['lector@colegio.test', 'lector', '']);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 http.createServer((req, res) => {
@@ -49,6 +51,10 @@ http.createServer((req, res) => {
   if (req.url.startsWith('/__silencioso')) { // fila agregada directo en la Hoja sin que se note el cambio de fecha (p. ej., carga masiva)
     const h = sheets['03_Ausencias_Reemplazos'], c = h.d[0], fila = c.map(k => ({ id: 'AU-SIL-1', fecha: '2026-03-16', hasta: '2026-03-16', nombre: 'Persona Planilla', tipo: 'ADMINISTRATIVO', jornada: 'AMBAS' }[k] || ''));
     h.d.push(fila); res.end('ok'); return; }
+  if (req.url === '/__instalar') { sandbox.instalar(); res.end('ok'); return; } // volver a ejecutar instalar() (columnas nuevas en una Hoja existente)
+  if (req.url.startsWith('/__quitar-columna')) { // simula una Hoja anterior a una versión: sin esa columna
+    const q = new URL(req.url, 'http://x').searchParams, h = sheets[q.get('h')], i = h.d[0].indexOf(q.get('c')); if (i >= 0) h.d.forEach(r => r.splice(i, 1)); res.end('ok'); return; }
+  if (req.url === '/__limpiar-cache') { for (const k in cache) delete cache[k]; res.end('ok'); return; }
   if (req.url === '/__respaldos') { res.end(JSON.stringify(respaldos)); return; }
   if (req.url === '/__sheet') { res.end(JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.d])))); return; }
   let f = req.url.split('?')[0]; if (f === '/') f = '/index.html';

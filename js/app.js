@@ -3,11 +3,18 @@ import * as L from './logic.js';
 import { esc, $, ic, toast, modal, cerrarModal, campos, leerForm, initDrag, copiar } from './ui.js';
 import { importarArchivo, exportarLibro } from './io.js';
 import * as P from './plan.js';
+import * as RV from './reservas.js';
 
 const CFG = window.SIG_CONFIG || {};
 const { all, get, put, del } = S;
 const ui = { hSec: 'hor', matCat: '', licMes: '', licTipo: 'LA', view: 'hoy', fecha: L.proximoHabil(L.hoy()), mes: '', hTab: 'curso', ciclo: '', curso: '', func: '', sabDia: 0, sabJ: 'M', edit: false, rutMes: false, edificio: 'ED_MATRIZ', cfg: 'datos', q: '', area: '' };
 const VISTAS = [['hoy', 'Hoy', 'home'], ['semana', 'Semana', 'week'], ['calendario', 'Calendario', 'cal'], ['horarios', 'Horarios', 'grid']];
+// Paneles según el rol (el servidor igual autoriza cada acción): docentes y encargados solo ven los de reservas.
+function vistas() {
+  if (S.soloReservas()) return [['reservar', 'Reservar', 'cal'], ['mis-reservas', 'Mis reservas', 'user']].concat(S.esEncargado() ? [['gestion', 'Mi espacio', 'pin']] : []);
+  return VISTAS.concat([['reservas', 'Reservas', 'pin']]);
+}
+const VISTAS_RS = { reservar: 1, 'mis-reservas': 1, gestion: 1, reservas: 1 };
 const ed = () => S.puedeEditar(), adm = () => S.esAdmin();
 const lunes = () => L.lunesDe(ui.fecha);
 const cursosOrd = () => all('cursos').slice().sort((a, b) => a.orden - b.orden);
@@ -33,15 +40,19 @@ function render(fondo) {
   const a = document.activeElement; // una actualización de fondo (sincronización) no debe pisar lo que se está escribiendo en línea
   if (fondo === true && a && a.closest && a.closest('#view') && a.dataset.inline) { pendFondo = true; return; }
   pendFondo = false;
-  $('#nav').innerHTML = VISTAS.map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('');
-  $('#bnav').innerHTML = VISTAS.map(([k, n, i]) => `<a href="#${k}" class="${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('');
+  if (S.soloReservas() && !vistas().some(v => v[0] === ui.view) && ui.view !== 'config') ui.view = 'reservar'; // el rol cambió al sincronizar
+  if (!S.soloReservas() && VISTAS_RS[ui.view] && ui.view !== 'reservas') ui.view = 'reservas';
+  if (!VISTAS_RS[ui.view]) RV.salir();
+  $('#nav').innerHTML = vistas().map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('');
+  $('#bnav').innerHTML = vistas().map(([k, n, i]) => `<a href="#${k}" class="${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('');
   const e = S.estado, pend = S.pendientes();
   const st = { local: ['Modo local', 'gray'], ok: ['Sincronizado', 'green'], sincronizando: ['Sincronizando…', 'blue'], pendiente: ['Conectando…', 'blue'], offline: ['Sin conexión', 'amber'], error: ['Error de sincronización', 'pink'], sesion: ['Inicia sesión', 'amber'] }[e.sync];
   $('#sync').innerHTML = `<span class="dot ${st[1]}"></span><span class="lbl">${st[0]}${pend && S.nube ? ` · ${pend}` : ''}</span>`;
   $('#sync').title = e.error || (e.email ? e.email + ' · ' + e.rol : '');
   const v = $('#view'), y = window.scrollY;
-  if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
-  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, plan: () => P.vPlan(head), config: vCfg }[ui.view] || vHoy)();
+  if (!all('funcionarios').length && ui.view !== 'config' && !VISTAS_RS[ui.view]) v.innerHTML = vacio();
+  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, plan: () => P.vPlan(head), config: vCfg,
+    reservar: () => RV.vReservar(head), 'mis-reservas': () => RV.vMis(head), gestion: () => RV.vGestion(head), reservas: () => RV.vHub(head) }[ui.view] || vHoy)();
   window.scrollTo(0, y);
   $('#login').hidden = !(S.nube && !S.sesionValida() && !S.estado.rol);
   $('#banner').innerHTML = S.nube && !S.sesionValida() && S.estado.rol ? `<div class="banner">${ic('alert')} Sesión expirada: ves la copia guardada en este dispositivo. <button class="btn sm" data-a="relogin">Iniciar sesión</button></div>` : (e.sync === 'error' && e.error ? `<div class="banner pink">${ic('alert')} ${esc(e.error)}</div>` : '');
@@ -97,10 +108,15 @@ function vHoy() {
         ${r.sinAccion.length ? `<p class="muted sm sin-accion">También ausentes, sin acción: ${r.sinAccion.map(a => `<button class="lnk" data-a="reemp" data-id="${a.id}">${esc(nc(nomAus(a)))}</button> <span>(${L.modoReemp(a) === 'contratado' ? 'reemplazo contratado: ' + esc(nc(L.cob(a)['*|*'])) : 'no requiere reemplazo'})</span>`).join(' · ')}</p>` : ''}</div>
       <div class="col">
         <div class="card"><div class="ch"><h3>Actividades del día</h3>${ed() ? `<button class="ibtn" data-a="nuevo-ev" data-f="${f}" aria-label="Agregar actividad">${ic('plus')}</button>` : ''}</div>
-          <h4>Mañana <small>08:00–13:45</small></h4>${evl(ev('M'))}<h4>Tarde <small>14:00–19:00</small></h4>${evl(ev('T'))}${L.suspensionesDe(f).length ? `<h4>Cursos sin clases</h4><div class="chips">${L.suspensionesDe(f).map(x => `<button class="chip susp" ${ed() ? `data-a="edit-susp" data-id="${x.id}"` : ''} title="${esc(x.motivo || '')}">${esc(String(x.cursos).split(',').map(c => cursoCorto(c.trim())).join(', '))}${L.textoTramo(x.jornada) ? ' · ' + esc(L.textoTramo(x.jornada)) : ''} <small>${esc(x.motivo || '')}</small></button>`).join('')}</div><p class="muted sm">Sus docentes quedan disponibles para reemplazos en esas horas.</p>` : ''}${sinHoras.length ? `<h4>Ausentes sin clases que cubrir</h4><div class="chips">${sinHoras.map(a => `<button class="chip" data-a="${/^(LICENCIA|ADMINISTRATIVO|ADMIN_MEDIO)$/.test(a.tipo) ? 'reemp' : 'edit-aus'}" data-id="${a.id}" title="${esc((L.AUS_TIPOS[a.tipo] || a.tipo) + (L.textoTramo(a.jornada) ? ' · ' + L.textoTramo(a.jornada) : ''))}">${esc(nc(nomAus(a)))} <small>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}</small></button>`).join('')}</div>` : ''}${L.cumplesEntre(f, f).length ? `<h4>🎂 Cumpleaños</h4><div class="chips">${L.cumplesEntre(f, f).map(c => `<button class="chip cum" data-a="edit-cum" data-id="${c.id}">${esc(nc(c.func_id || c.nombre))}</button>`).join('')}</div>` : ''}</div>
+          <h4>Mañana <small>08:00–13:45</small></h4>${evl(ev('M'))}<h4>Tarde <small>14:00–19:00</small></h4>${evl(ev('T'))}${reservasHoy(f)}${L.suspensionesDe(f).length ? `<h4>Cursos sin clases</h4><div class="chips">${L.suspensionesDe(f).map(x => `<button class="chip susp" ${ed() ? `data-a="edit-susp" data-id="${x.id}"` : ''} title="${esc(x.motivo || '')}">${esc(String(x.cursos).split(',').map(c => cursoCorto(c.trim())).join(', '))}${L.textoTramo(x.jornada) ? ' · ' + esc(L.textoTramo(x.jornada)) : ''} <small>${esc(x.motivo || '')}</small></button>`).join('')}</div><p class="muted sm">Sus docentes quedan disponibles para reemplazos en esas horas.</p>` : ''}${sinHoras.length ? `<h4>Ausentes sin clases que cubrir</h4><div class="chips">${sinHoras.map(a => `<button class="chip" data-a="${/^(LICENCIA|ADMINISTRATIVO|ADMIN_MEDIO)$/.test(a.tipo) ? 'reemp' : 'edit-aus'}" data-id="${a.id}" title="${esc((L.AUS_TIPOS[a.tipo] || a.tipo) + (L.textoTramo(a.jornada) ? ' · ' + L.textoTramo(a.jornada) : ''))}">${esc(nc(nomAus(a)))} <small>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}</small></button>`).join('')}</div>` : ''}${L.cumplesEntre(f, f).length ? `<h4>🎂 Cumpleaños</h4><div class="chips">${L.cumplesEntre(f, f).map(c => `<button class="chip cum" data-a="edit-cum" data-id="${c.id}">${esc(nc(c.func_id || c.nombre))}</button>`).join('')}</div>` : ''}</div>
         <div class="card parte"><h3>Parte diario</h3><p class="muted sm">Texto y tabla listos para Gmail o WhatsApp con las ausencias, reemplazos y actividades.</p><button class="btn dark wide" data-a="parte">${ic('mail')} Generar parte de las 08:00</button></div>
       </div>
     </div>`;
+}
+/** Reservas de espacios del día (en Hoy): las confirmadas y las que esperan respuesta del encargado. */
+function reservasHoy(f) {
+  const l = L.reservasDe(f); if (!l.length) return '';
+  return `<h4>Reservas de espacios <a class="lnk sm" href="#reservas" data-a="rs-tab" data-v="todas">ver todas</a></h4><div class="chips col">${l.map(r => `<span class="chip" title="${esc([r.asignatura, r.actividad].filter(Boolean).join(' · '))}"><b>${esc(r.ini)}–${esc(r.fin)}</b> ${esc(L.nombreEspacio(r.espacio_id) || r.lugar_original || '')} · ${esc(r.curso_id || r.grupo || '')} · ${esc(nc(r.func_id) || r.responsable || '')}${r.estado === 'ESPERA' ? ' <i class="tag amber">en espera</i>' : ''}</span>`).join('')}</div>`;
 }
 const evTools = e => `<div class="evt"><button data-a="ev-mv" data-id="${e.id}" data-n="-1" title="Día anterior" aria-label="Mover al día anterior">${ic('left')}</button><button data-a="ev-mv" data-id="${e.id}" data-n="1" title="Día siguiente" aria-label="Mover al día siguiente">${ic('right')}</button><select data-c="ev-sec" data-id="${e.id}" aria-label="Sección" title="Mover a otra sección">${SEC_OPC.map(([k, n]) => `<option value="${k}" ${L.seccionDe(e) === k ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="esp ${L.esEspecial(e) ? 'on' : ''}" data-a="ev-esp" data-id="${e.id}" title="Nota especial" aria-pressed="${L.esEspecial(e)}">! Nota</button><span class="grow"></span><button data-a="edit-ev" data-id="${e.id}" title="Editar">Editar</button><button class="del" data-a="ev-del" data-id="${e.id}" title="Eliminar" aria-label="Eliminar">${ic('x')}</button></div>`;
 const RUT_K = { TALLER_ACLE: 'amber', REFORZAMIENTO: 'green', REUNION_FIJA: 'gray', USO_ESPACIO: 'blue' };
@@ -577,8 +593,10 @@ const ESQ = {
     f: () => [{ k: 'nombre', label: 'Nombre completo', req: 1 }, { k: 'estamento', label: 'Estamento', type: 'select', options: [['Docente', 'Docente'], ['PIE', 'Equipo PIE'], ['Asistente', 'Asistente de la educación'], ['Otro', 'Otro']], w: 'half' }, { k: 'departamento', label: 'Departamento', w: 'half' }, { k: 'cargo', label: 'Cargo / rol' }, { k: 'email', label: 'Correo institucional', type: 'email', w: 'half' }, { k: 'cubre_ciclos', label: 'Puede tomar cursos de estos ciclos (reemplazos)', ph: 'Ej.: 2° Ciclo Básico,Enseñanza Media', hint: 'Ciclos separados por coma: Ed. Parvularia, 1° Ciclo Básico, 2° Ciclo Básico, Enseñanza Media. Déjalo vacío si no toma cursos.' }, { k: 'horas_contrato', label: 'Horas contrato', w: 'third' }, { k: 'horas_lectivas', label: 'Horas lectivas', w: 'third' }, { k: 'horas_no_lectivas', label: 'Horas no lectivas', w: 'third' }] },
   cursos: { n: 'Cursos', cols: [['id', 'Curso'], ['ciclo', 'Ciclo'], ['profesor_jefe_id', 'Profesor/a jefe'], ['equipo_pie_ids', 'Dupla / equipo PIE']], idEdit: 1,
     f: () => [{ k: 'id', label: 'Nombre del curso', req: 1, w: 'half' }, { k: 'orden', label: 'Orden', type: 'number', w: 'half' }, { k: 'ciclo', label: 'Ciclo', type: 'select', options: L.CICLOS, w: 'half' }, { k: 'jornada', label: 'Jornada', type: 'select', options: [['MANANA', 'Mañana'], ['TARDE', 'Tarde']], w: 'half' }, { k: 'sala_id', label: 'Sala base', type: 'select', options: optEsp() }, { k: 'profesor_jefe_id', label: 'Profesor/a jefe', type: 'select', options: [['', '— Sin jefatura —']].concat(funcOrd().filter(x => /docente/i.test(x.estamento || '')).map(x => [x.id, nc(x.nombre)])) }, { k: 'equipo_pie', label: 'Dupla / equipo PIE (nombres separados por coma)', max: 300, hint: 'Cada nombre se enlaza con su ficha de la nómina al guardar' }] },
-  espacios: { n: 'Espacios', cols: [['nombre', 'Espacio'], ['edificio', 'Edificio'], ['capacidad', 'Capacidad'], ['encargado', 'Encargado/a']], pre: 'SALA',
-    f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'tipo', label: 'Tipo', w: 'half' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable', list: 'dl-func' }] },
+  espacios: { n: 'Espacios', cols: [['nombre', 'Espacio'], ['edificio', 'Edificio'], ['capacidad', 'Capacidad'], ['encargado', 'Encargado/a'], ['reservable', 'Reservable']], pre: 'SALA',
+    f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'tipo', label: 'Tipo', w: 'half', hint: '«Recurso móvil» para carros de computadores: la capacidad es la cantidad de unidades' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable (etiqueta)', list: 'dl-func' },
+      { k: 'reservable', type: 'check', texto: 'Se puede reservar (aparece en «Reservar» para los docentes)' }, { k: 'limite_semanal', label: 'Máximo de reservas por docente y semana', type: 'number', w: 'half', hint: 'Vacío = sin límite' },
+      { k: 'encargados', label: 'Encargados/as de las reservas (nombres separados por coma)', max: 300, w: 'half', hint: 'Aprueban, anulan y prestan equipos en este espacio. Necesitan su correo en la nómina.' }] },
   matriz: { n: 'Matriz fija', cols: [['titulo', 'Actividad'], ['categoria', 'Categoría'], ['dia', 'Día'], ['ini', 'Inicio'], ['fin', 'Fin']], pre: 'REC',
     f: () => [{ k: 'titulo', label: 'Actividad', req: 1 }, { k: 'categoria', label: 'Categoría', type: 'select', options: Object.entries(L.MATRIZ_CAT) }, { k: 'dia', label: 'Día', type: 'select', options: [1, 2, 3, 4, 5].map(d => [d, L.DIAS[d]]), w: 'third' }, { k: 'ini', label: 'Inicio', type: 'time', w: 'third' }, { k: 'fin', label: 'Fin', type: 'time', w: 'third' }, { k: 'grupo', label: 'Ciclo / departamento', w: 'half' }, { k: 'sala_id', label: 'Espacio', type: 'select', options: optEsp(), w: 'half' }, { k: 'participantes', label: 'Participantes', type: 'textarea' }] },
   cumpleanos: { n: 'Cumpleaños', cols: [['nombre', 'Nombre'], ['dia', 'Día'], ['_mes', 'Mes']], pre: 'CU',
@@ -588,6 +606,8 @@ const ESQ = {
 };
 function optEsp() { return [['', '— Sin espacio —']].concat(Object.entries(L.EDIFICIOS).map(([k, n]) => ({ group: n, items: all('espacios').filter(s => s.edificio === k).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })).map(s => [s.id, s.nombre]) }))); }
 function vCfg() {
+  if (S.soloReservas()) { const e = S.estado; // docentes y encargados: solo su cuenta
+    return head('Mi cuenta', '') + `<div class="card"><p class="muted sm">Cuenta: <b>${esc(e.email || '—')}</b> · Perfil: <b>${e.rol === 'encargado' ? 'Docente y encargado/a de espacio' : 'Docente'}</b>${e.funcId ? ' · ' + esc(nc(e.funcId)) : ''}</p><div class="row"><button class="btn" data-a="sync">Sincronizar ahora</button><button class="btn" data-a="salir">Cerrar sesión y borrar datos de este equipo</button></div></div>`; }
   const tabs = `<div class="pills scroll"><button class="pill ${ui.cfg === 'datos' ? 'on' : ''}" data-a="cfg" data-v="datos">Datos y conexión</button>${Object.entries(ESQ).map(([k, e]) => `<button class="pill ${ui.cfg === k ? 'on' : ''}" data-a="cfg" data-v="${k}">${e.n}<i>${all(k).length}</i></button>`).join('')}</div>`;
   if (ui.cfg === 'datos') {
     const e = S.estado;
@@ -615,7 +635,8 @@ function mCrud(t, id, pre) {
   const E = ESQ[t], r = get(t, id) || pre || (t === 'matriz' ? { dia: 1, categoria: 'TALLER_ACLE' } : t === 'semanas' ? { tipo: 'LECTIVA', semestre: 2 } : t === 'espacios' ? { edificio: ui.edificio } : t === 'cursos' ? { ciclo: L.CICLOS[0], jornada: 'MANANA' } : t === 'cumpleanos' ? { dia: 1, mes: 1 } : { estamento: 'DOCENTE' });
   if (!(adm() || (t === 'cumpleanos' && ed()))) return toast('Solo un administrador puede modificar la configuración');
   const fs = E.f().filter(f => !(f.k === 'id' && id));
-  modal((id ? 'Editar · ' : 'Nuevo · ') + E.n, `<form class="form" data-form="crud" data-t="${t}" data-id="${esc(id || '')}">${campos(fs, r)}</form>`, pie(!!id, 'crud'));
+  const rv = t === 'espacios' ? { ...r, encargados: String(r.encargado_ids || '').split(',').filter(Boolean).map(x => nc(x.trim())).join(', ') } : r;
+  modal((id ? 'Editar · ' : 'Nuevo · ') + E.n, `<form class="form" data-form="crud" data-t="${t}" data-id="${esc(id || '')}">${campos(fs, rv)}</form>`, pie(!!id, 'crud'));
 }
 const pie = (existe, f, extra) => `${existe ? `<button class="btn danger" data-a="borrar" data-f="${f}">Eliminar</button>` : ''}<span class="grow"></span>${extra || ''}<button class="btn dark" data-a="guardar" data-f="${f}">Guardar</button>`;
 
@@ -732,6 +753,8 @@ function guardar(f) {
     if (t === 'cumpleanos' && !(o.dia >= 1 && o.dia <= 31)) return toast('El día debe estar entre 1 y 31', 'err');
     if (t === 'cursos') { o.profesor_jefe = o.profesor_jefe_id ? L.persona(o.profesor_jefe_id) : ''; o.equipo_pie_ids = (o.equipo_pie || '').split(',').map(x => L.idPersona(x)).filter(L.esIdF).join(','); }
     if (t === 'cumpleanos') o.func_id = L.esIdF(L.idPersona(o.nombre)) ? L.idPersona(o.nombre) : '';
+    if (t === 'espacios') { const ns = (o.encargados || '').split(',').map(x => x.trim()).filter(Boolean), ids = ns.map(x => L.idPersona(x)), malos = ns.filter((x, i) => !L.esIdF(ids[i]));
+      if (malos.length) return toast('No encontré en la nómina: ' + malos.join(', '), 'err'); o.encargado_ids = ids.join(','); delete o.encargados; }
     put(t, { ...(get(t, id) || {}), ...o, id: nid });
   }
   cerrarModal(); toast('Guardado', 'ok');
@@ -829,7 +852,8 @@ const A = {
   salir: el => { if (!el.dataset.ok) { el.dataset.ok = 1; el.textContent = '¿Seguro? Toca de nuevo'; return; } S.cerrarSesion(true); },
   'gen-sem': () => { S.bulk('semanas', L.generarSemanas(CFG.ANIO || new Date().getFullYear())); toast('Semanas lectivas generadas', 'ok'); }
 };
-Object.assign(A, P.ACCIONES);
+Object.assign(A, P.ACCIONES, RV.ACCIONES);
+RV.init({ pedir: f => pedir(f) });
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   if (el.dataset.a === 'cerrar-ovl' && e.target !== el) return; // clic dentro de la ventana: dejar funcionar casillas, opciones y enlaces
@@ -841,6 +865,7 @@ document.addEventListener('change', e => {
   if (c === 'sem') { const w = L.semanaDe(lunes()); if (w && ed()) { const { num, ...row } = w; put('semanas', { ...row, [el.dataset.k]: el.value.trim() }); toast('Guardado', 'ok'); } }
   else if (c === 'func') { ui.func = el.value; pedir(); }
   else if (P.cambioPlan(el)) pedir();
+  else if (RV.cambio(el)) pedir();
   else if (c === 'ev-sec') { const e = get('eventos', el.dataset.id); if (e && ed()) { put('eventos', { ...e, seccion: el.value }); toast('Movido a ' + L.SECCIONES[el.value].toLowerCase(), 'ok'); } }
   else if (c === 'import') { const file = el.files[0]; if (!file) return; if (file.size > 15e6) return toast('Archivo demasiado grande', 'err'); toast('Importando…'); importarArchivo(file).then(m => { toast(m, 'ok'); pedir(); }).catch(err => toast(err.message || 'No se pudo importar', 'err')); el.value = ''; }
   if (el.closest('[data-form=ev]')) avisoColision(); if (el.closest('[data-form=aus]')) previaAusencia();
@@ -869,7 +894,7 @@ initDrag((src, dst) => {
 });
 
 // ============ arranque ============
-function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = VISTAS.some(v => v[0] === h) || h === 'config' || h === 'plan' ? h : 'hoy'; cerrarModal(); render(); window.scrollTo(0, 0); }
+function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = vistas().some(v => v[0] === h) || h === 'config' || (h === 'plan' && !S.soloReservas()) ? h : vistas()[0][0]; cerrarModal(); render(); window.scrollTo(0, 0); }
 S.cargarLocal();
 if (S.puedeEditar()) {
   const mig = all('eventos').map(L.migrarEvento).filter(Boolean); if (mig.length) S.bulk('eventos', mig); // nombres de columnas anteriores

@@ -33,7 +33,10 @@ export const EDIFICIOS = {
 export const MATRIZ_CAT = { TALLER_ACLE: 'Talleres ACLE', REFORZAMIENTO: 'Reforzamientos', REUNION_FIJA: 'Reuniones fijas', USO_ESPACIO: 'Usos fijos de espacios' };
 // USO_ESPACIO: uso semanal de una sala (aula de recursos, evaluaciones, clases en gimnasio…). Solo cuenta para la ocupación de espacios;
 // no se muestra en Semana, Hoy, el mensual ni el PDF (la clase ya está en los horarios).
-export const reservasDe = (fecha, espacio) => all('reservas').filter(r => r.fecha === fecha && (!espacio || r.espacio_id === espacio)).sort((a, b) => tmin(a.ini) - tmin(b.ini));
+// Reservas que ocupan el espacio: confirmadas, en espera o con anulación pedida (las anuladas y rechazadas no). Sin estado = importada = confirmada.
+export const RES_OCUPAN = { ACTIVA: 1, ESPERA: 1, ANULACION_PEDIDA: 1 };
+export const reservaVigente = r => !!RES_OCUPAN[r.estado || 'ACTIVA'];
+export const reservasDe = (fecha, espacio) => all('reservas').filter(r => r.fecha === fecha && (!espacio || r.espacio_id === espacio) && reservaVigente(r)).sort((a, b) => tmin(a.ini) - tmin(b.ini));
 export const INSPECTORIA = 'Inspectoría + Guía pedagógica';
 export const NO_REQUIERE = 'No requiere'; // el tramo no necesita reemplazo (p. ej., curso en salida): no aparece en el parte diario
 
@@ -235,6 +238,7 @@ export function colisiones(e) {
   const [A, B] = rangoHoras(e), d = dow(e.fecha), out = [];
   for (const o of all('eventos')) if (o.id !== e.id && o.fecha === e.fecha && o.espacio_id === e.espacio_id) { const [a, b] = rangoHoras(o); if (a < B && b > A) out.push(`Evento: ${o.titulo} (${o.hora || o.jornada})`); }
   for (const m of all('matriz')) if (m.sala_id === e.espacio_id && +m.dia === d && tmin(m.ini) < B && tmin(m.fin) > A) out.push(`Fijo: ${m.titulo} (${m.ini}–${m.fin})`);
+  for (const r of reservasDe(e.fecha, e.espacio_id)) if (tmin(r.ini) < B && tmin(r.fin) > A) out.push(`Reserva: ${r.curso_id || r.grupo || ''} ${nombreCorto(r.func_id) || r.responsable || ''} (${r.ini}–${r.fin})`.replace(/\s+/g, ' '));
   const vistos = new Set();
   for (const b of all('bloques')) if (b.sala_id === e.espacio_id && +b.dia === d && b.tipo === 'CLASE' && tmin(b.ini) < B && tmin(b.fin) > A) { const k = b.curso_id + b.ini; if (!vistos.has(k)) { vistos.add(k); out.push(`Clase: ${b.curso_id || ''} ${b.detalle || ''} (${b.ini}–${b.fin})`); } }
   return out;

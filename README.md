@@ -16,7 +16,8 @@ Costo de operación: **$0** (GitHub Pages + Google Sheets + Google Apps Script).
 
 **Seguridad.** El repositorio es público, por eso los datos nunca se suben a él (`.gitignore` bloquea los `.xlsx`).
 Cada petición lleva un ID token de Google que el servidor verifica con Google (firma, audiencia, vigencia, correo verificado)
-y contrasta con la hoja `usuarios`. Roles: `admin` (todo), `editor` (eventos, ausencias, reemplazos, foco semanal), `lector`.
+y contrasta con la hoja `usuarios` y la nómina. Roles: `admin` (todo), `editor` (eventos, ausencias, reemplazos, foco semanal), `lector`,
+y los roles de reservas `encargado` y `docente`, que se calculan solos (ver *Reservas de espacios y paneles por rol*).
 Todo texto se escapa al mostrarse, las celdas se guardan como texto (sin fórmulas inyectables) y la página tiene una
 Content-Security-Policy estricta. Al importar la base de horarios **el RUT no se importa**.
 
@@ -49,13 +50,16 @@ persona con su cuenta del colegio y los datos van directo a la Hoja. La interfaz
 así que las mejoras que se publiquen aquí aparecen solas.
 
 1. Abre la Hoja de la base → *Extensiones → Apps Script*.
-2. En `Código.gs` borra el contenido y pega `apps-script/Code.gs`.
+2. En `Código.gs` borra el contenido y pega `apps-script/Code.gs`. Luego *+ → Secuencia de comandos*, nómbrala **`Reservas`** y pega
+   `js/reservas-reglas.js` (son las reglas de reserva; la app usa el mismo archivo, así cliente y servidor validan igual).
 3. *+ → HTML*, nómbralo **`index`** (sin `.html`) y pega `apps-script/index.html`. Guarda.
 4. Elige la función `instalar` y pulsa **Ejecutar** (acepta los permisos). Agrega las columnas de control y la pestaña
    `usuarios` contigo como `admin`.
 5. *Implementar → Nueva implementación → Aplicación web* · Ejecutar como: **Yo** · Quién tiene acceso:
    **Cualquier usuario de andaliensur.cl** (solo cuentas del colegio). Copia la URL `/exec`: esa es la dirección de la app.
-6. Agrega a tus colegas en la pestaña `usuarios` (`correo | rol`). Quien no esté ahí ve un aviso y no recibe datos.
+6. Agrega a tus colegas en la pestaña `usuarios` (`correo | rol`). Quien no esté ahí ni en la nómina ve un aviso y no recibe datos.
+7. Para que los docentes entren a reservar: *Configuración del proyecto → Propiedades de la secuencia de comandos* →
+   agrega `DOMINIO` con el dominio del colegio (p. ej. `andaliensur.cl`). Sin esa propiedad, nadie recibe los roles de reservas.
 
 Se puede incrustar en el Google Sites del colegio. Al cambiar `Code.gs` o `index`: *Implementar → Administrar
 implementaciones → Editar → Versión nueva* (misma URL).
@@ -139,6 +143,51 @@ En `detalle`, las subsecciones se escriben `## E. Media` (una celda que empieza 
 - **Espacios:** por edificio, con capacidad, encargado, ocupación por bloque y aviso de choques al reservar.
 - **Ajustes:** CRUD de funcionarios, cursos, espacios, matriz fija y semanas lectivas; cargar/descargar la base unificada.
 
+## Reservas de espacios y paneles por rol
+
+Reemplaza al Planificador Institucional: un solo producto que muestra **paneles distintos según quién entra**.
+
+| Rol | Cómo se obtiene | Ve |
+|---|---|---|
+| `admin` | pestaña `usuarios` | Todo SIG-UTP + Reservas (reservar, gestionar todos los espacios, todas las reservas, reglas) |
+| `editor` | pestaña `usuarios` | Todo SIG-UTP (sin configuración) + Reservas (reservar, gestionar, ver todas) |
+| `encargado` | su ficha está en `encargado_ids` de algún espacio | Solo **Reservar**, **Mis reservas** y **Mi espacio** (Hoy · Semana · Pendientes · Equipos) de sus espacios |
+| `docente` | su correo está en `04_Funcionarios.email` y es del dominio del colegio | Solo **Reservar** y **Mis reservas** |
+| `lector` | pestaña `usuarios` | SIG-UTP en solo lectura + Reservas (ver todas) |
+
+Si un correo cumple varios criterios gana el primero de la tabla. Los cambios de permisos tardan hasta 2 minutos.
+
+**Seguridad.** Ocultar un panel no protege nada: el servidor autoriza cada acción. Docentes y encargados no pueden usar la
+sincronización genérica (cualquier cambio directo responde 403) y solo **reciben** semanas, espacios, cursos, reglas, los
+nombres de la nómina (sin correos ni horas) y sus propias reservas (el encargado, también las de sus espacios): nunca
+ausencias, licencias, cumpleaños, proyectos, tareas, horarios ni eventos. La grilla de disponibilidad la calcula el servidor y
+solo dice «Clase · curso», «Uso fijo», «Actividad del colegio» o «Reservado · curso». El servidor arma cada fila: el navegador
+nunca envía `func_id`, `estado`, `prestamo` ni `_por`.
+
+**Configurar (Ajustes → Espacios).** *Se puede reservar*, *Máximo de reservas por docente y semana* y *Encargados/as*
+(nombres de la nómina; necesitan su correo cargado). Un carro de computadores es un espacio de tipo **Recurso móvil** con
+capacidad = cantidad de carros. Las reglas generales están en *Reservas → Todas las reservas* (pestaña `14_Reglas_Reservas`):
+días hacia adelante (`dias_max`), personas sin límite semanal (`excepciones`), espacios con aprobación previa
+(`aprobacion_previa`) y límites compartidos (`limite_compartido`, p. ej. `CARRO>SALA-COMP`: el carro cuenta para el límite de
+la sala de computación).
+
+**Reglas al reservar** (`js/reservas-reglas.js`, las mismas en la app y en el servidor, dentro de un bloqueo):
+espacio reservable; día hábil de una semana lectiva, sin evento de feriado o sin clases, no pasado y dentro de `dias_max`;
+módulos existentes, consecutivos y de la misma jornada; sin choque **por hora** con clases del horario, actividades fijas,
+eventos con ese espacio u otras reservas (así M8 13:45–14:30 choca con T1 14:00–14:45); curso existente; límite semanal; y
+recursos: si no quedan unidades, la reserva entra **en espera** (no se rechaza). Estados: `ACTIVA`, `ESPERA`,
+`ANULACION_PEDIDA`, `ANULADA`, `RECHAZADA`. El docente pide anular (una en espera se anula al tiro); el encargado aprueba,
+rechaza, anula, marca préstamo y devolución de equipos y puede reservar a nombre de otra persona en sus espacios.
+
+**Modelo.** Una reserva es **una fila** de `12_Reservas` con `ini`–`fin` y sus módulos en `bloques` (`M3,M4`), igual que las
+reservas importadas de la app anterior (esas no traen `estado` y cuentan como confirmadas). Al actualizar una Hoja ya
+instalada, ejecuta `instalar()` otra vez: agrega las columnas `reservable`, `limite_semanal`, `encargado_ids`, `bloques`,
+`estado`, `prestamo`, `nota` y la pestaña `14_Reglas_Reservas` sin tocar los datos.
+
+**Pendiente.** Migración directa desde Firestore (hoy se importa el Excel de la app anterior), bloques de 1 hora de Ciclo
+Menor desde las 14:00, y las decisiones de UTP: qué espacios entran el primer día, cuáles requieren aprobación previa.
+Quien tenga permiso de edición sobre la planilla se salta todas las validaciones: limita ese acceso a la administración.
+
 ## Planeación (en Hoy y carta Gantt)
 
 En **Hoy**, la tarjeta *Planeación de la semana* lista las tareas de la semana del día elegido (y las atrasadas), con un círculo para marcarlas hechas (con *Deshacer*) y el botón **Carta Gantt** (`#plan`), que muestra los proyectos agrupados por área del PME (Gestión Pedagógica, Liderazgo, Convivencia,
@@ -190,5 +239,6 @@ python3 tests/static-cors.py 8767 &      # sitio estático con CORS (como GitHub
 node tests/gas.test.js BD.xlsx /tmp      # opción A: app servida por Apps Script
 node tests/semana.test.js Base_Unificada.xlsx /tmp  # modo edición, cumpleaños y PDF
 node tests/calendario.test.js Base_Unificada.xlsx /tmp  # mensual, formulario, repetidos y PDF de 1 hoja (44 semanas)
+node tests/reservas.test.js              # reservas y paneles por rol (no necesita planillas; requiere el simulador recién iniciado)
 ```
 (requieren Playwright).
