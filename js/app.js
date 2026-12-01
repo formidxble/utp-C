@@ -723,7 +723,9 @@ function guardar(f) {
     put('suspensiones', { id: id || S.uid('SC'), fecha: o.fecha, hasta: o.hasta || o.fecha, cursos: cursos.join(','), jornada: o.jornada || 'AMBAS', motivo: o.motivo });
   }
   else if (f === 'cum') { o.dia = +o.dia; o.mes = +o.mes; if (!(o.dia >= 1 && o.dia <= 31)) return toast('El día debe estar entre 1 y 31', 'err'); const fu = funcPorNombre(o.nombre); put('cumpleanos', { ...o, nombre: fu ? fu.nombre : o.nombre, id: id || S.uid('CU') }); }
-  else if (f === 'blq') { if (!(L.tmin(o.fin) > L.tmin(o.ini))) return toast('La hora de término debe ser posterior al inicio', 'err'); put('bloques', { ...(get('bloques', id) || {}), ...o, dia: +o.dia, id: id || S.uid('B') }); }
+  else if (f === 'blq') { if (!(L.tmin(o.fin) > L.tmin(o.ini))) return toast('La hora de término debe ser posterior al inicio', 'err');
+    if (avisoOcupacion(form, L.choquesBloque({ ...(get('bloques', id) || {}), ...o, dia: +o.dia, id: id || '' }).map(t => ({ quien: o.func_id, txt: 'ya tiene ' + t })))) return;
+    put('bloques', { ...(get('bloques', id) || {}), ...o, dia: +o.dia, id: id || S.uid('B') }); }
   else if (f === 'crud') {
     const t = form.dataset.t, E = ESQ[t]; let nid = id;
     if (!id) { nid = E.idEdit ? o.id.toUpperCase() : t === 'semanas' ? 'W' + o.inicio : S.uid(E.pre); if (get(t, nid)) return toast('Ya existe un registro con ese nombre', 'err'); }
@@ -743,6 +745,43 @@ function borrar(btn, f) {
   if (t === 'funcionarios' && all('bloques').some(b => b.func_id === form.dataset.id)) return toast('Tiene bloques de horario asignados: reasígnalos antes de eliminar', 'err');
   if (t === 'cursos' && all('bloques').some(b => b.curso_id === form.dataset.id)) return toast('El curso tiene bloques de horario: no se puede eliminar', 'err');
   del(t, form.dataset.id); cerrarModal(); toast('Eliminado');
+}
+// ---------- alertas de ocupación al asignar personas ----------
+const filasOcup = filas => filas.map(x => `<li><b>${esc(nc(x.quien))}</b>: ${esc(x.txt)}</li>`).join('');
+/** Aviso dentro de un formulario abierto. Devuelve true si hay que detenerse (primer aviso); al volver a pulsar con los mismos choques, deja pasar. */
+function avisoOcupacion(form, filas) {
+  const prev = form.querySelector('.aviso-ocup'); if (prev) prev.remove();
+  if (!filas.length) { delete form.dataset.ok; return false; }
+  const firma = filas.map(x => x.quien + '|' + x.txt).join(';');
+  if (form.dataset.ok === firma) return false;
+  form.dataset.ok = firma;
+  form.insertAdjacentHTML('beforeend', `<div class="alert pink aviso-ocup">${ic('alert')}<div><b>Está ocupado/a en ese horario</b><ul class="ocup-l">${filasOcup(filas)}</ul><small>Para asignarlo igual, vuelve a pulsar el botón.</small></div></div>`);
+  const av = form.querySelector('.aviso-ocup'); if (av && av.scrollIntoView) av.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+let confOk = null;
+/** Confirmación en ventana (cuando no hay un formulario abierto, p. ej. al tocar una sugerencia). */
+function confirmarOcupacion(filas, ok) {
+  confOk = ok;
+  modal('Revisar asignación', `<div class="alert pink">${ic('alert')}<div><b>Está ocupado/a en ese horario</b><ul class="ocup-l">${filasOcup(filas)}</ul></div></div><p class="muted sm">¿Quieres asignarlo igual?</p>`,
+    `<button class="btn" data-a="conf-no">Cancelar</button><span class="grow"></span><button class="btn dark" data-a="conf-ok">Asignar de todos modos</button>`);
+}
+/** Choques de una persona en los bloques (clave "fecha|bloque,…") que se le van a asignar. */
+function choquesClaves(a, keys, nombre) {
+  const por = new Map(); // por fecha: tramo completo (las horas seguidas se revisan juntas)
+  for (const x of String(keys).split(',')) { const [f, bid] = x.split('|'), b = get('bloques', bid); if (!b) continue; const t = por.get(f) || { ini: b.ini, fin: b.fin, curso: b.curso_id }; if (L.tmin(b.ini) < L.tmin(t.ini)) t.ini = b.ini; if (L.tmin(b.fin) > L.tmin(t.fin)) t.fin = b.fin; por.set(f, t); }
+  const filas = [];
+  for (const [f, t] of por) for (const m of L.conflictosPersona(nombre, f, t.ini, t.fin, { excluirAus: a && a.id })) filas.push({ quien: nombre, txt: `${m} · para ${t.curso || 'otro curso'} ${t.ini}–${t.fin}` });
+  return filas;
+}
+/** Choques de los reemplazos de un período (valorDe: curso → persona). Agrupa por persona, curso y motivo con la cantidad de días. */
+function choquesPeriodo(a, valorDe) {
+  const res = new Map(), fin = a.hasta || a.fecha, tope = L.addDias(a.fecha, 60);
+  for (const r of L.cursosDelPeriodo(a)) { const v = valorDe(r); if (!v || v === L.NO_REQUIERE || v === L.INSPECTORIA) continue;
+    for (let f = a.fecha; f <= fin && f <= tope; f = L.addDias(f, 1)) { const d = L.dow(f); if (d > 5) continue;
+      for (const t of r.tramos) if (t.dia === d && L.enJornada(a.jornada, t.ini, t.fin) && !L.cursoSinClases(r.curso, f, t.ini, t.fin))
+        for (const m of L.conflictosPersona(v, f, t.ini, t.fin, { excluirAus: a.id })) { const k = L.idPersona(v) + '|' + r.clave + '|' + m, x = res.get(k) || { quien: v, curso: cursoCorto(r.curso || r.detalle), txt: m, dias: [] }; x.dias.push(f); res.set(k, x); } } }
+  return [...res.values()].map(x => ({ quien: x.quien, txt: `${x.curso}: ${x.txt}${x.dias.length > 1 ? ` · ${x.dias.length} días` : ` · ${L.fechaCorta(x.dias[0])}`}` }));
 }
 function setCob(id, k, nombre) {
   const a = get('ausencias', id); if (!a) return; const c = L.cob(a);
@@ -776,6 +815,8 @@ const A = {
     const c = Object.fromEntries(Object.entries(L.cob(a)).filter(([k]) => !k.startsWith('*|'))), todo = $('#rp-todo').value.trim(), ins = [...f.querySelectorAll('.rp')];
     const modo = (f.querySelector('[name=rp-modo]:checked') || {}).value || '';
     if (modo === 'contratado' && !todo) return toast('Escribe el nombre del reemplazo contratado', 'err');
+    const valores = new Map(ins.map(i => [i.dataset.k, i.value.trim() || todo]));
+    if (modo !== 'sin-reemplazo' && avisoOcupacion(f, choquesPeriodo(a, r => modo === 'contratado' || !ins.length ? todo : valores.get(r.clave)))) return;
     if (modo) { c['*|modo'] = modo; c['*|*'] = modo === 'contratado' ? L.idPersona(todo) : L.NO_REQUIERE; put('ausencias', { ...a, cobertura: JSON.stringify(c) }); cerrarModal(); toast(modo === 'contratado' ? 'Reemplazo contratado registrado: ya no aparece en «Hoy»' : 'Marcada sin reemplazo: ya no aparece en «Hoy»', 'ok'); return; }
     const vals = ins.map(i => [i.dataset.k, L.idPersona(i.value.trim() || todo)]);
     if (!ins.length) { if (todo) c['*|*'] = L.idPersona(todo); }
@@ -805,9 +846,13 @@ const A = {
   'edit-blq': el => mBloque(el.dataset.id), 'nuevo-blq': el => { const r = L.BLOQUES.find(x => x.c === el.dataset.c); mBloque('', { dia: +el.dataset.d, ini: r.i, fin: r.f, ...(ui.hTab === 'curso' ? { curso_id: ui.curso, sala_id: (get('cursos', ui.curso) || {}).sala_id } : { func_id: ui.func }) }); },
   guardar: el => guardar(el.dataset.f), borrar: el => borrar(el, el.dataset.f),
   duplicar: () => { const f = $('[data-form=ev]'); syncDet(f); const o = leerForm(f); put('eventos', { ...o, id: S.uid('EV'), fecha: L.addDias(o.fecha, 7) }); cerrarModal(); toast(`Duplicado al ${L.fechaCorta(L.addDias(o.fecha, 7))}`, 'ok'); },
-  cubrir: el => { setCob(el.dataset.id, el.dataset.k, el.dataset.n); if ($('#modal-root').firstChild) cerrarModal(); }, descubrir: el => setCob(el.dataset.id, el.dataset.k, ''),
+  cubrir: el => { const id = el.dataset.id, k = el.dataset.k, n = el.dataset.n, listo = () => { setCob(id, k, n); if ($('#modal-root').firstChild) cerrarModal(); };
+    const ch = choquesClaves(get('ausencias', id), k, n); if (ch.length) confirmarOcupacion(ch, listo); else listo(); },
+  'conf-ok': () => { const f = confOk; confOk = null; cerrarModal(); if (f) f(); }, 'conf-no': () => { confOk = null; cerrarModal(); },
+  descubrir: el => setCob(el.dataset.id, el.dataset.k, ''),
   'cubrir-otro': el => modal('Asignar reemplazo', `<form class="form" data-form="otro" data-id="${el.dataset.id}" data-k="${el.dataset.k}">${campos([{ k: 'n', label: 'Nombre de quien cubre', req: 1, list: 'dl-func', ph: 'Cualquier funcionario o reemplazante externo' }], {})}${adm() ? '<label class="chk nuevo-id"><input type="checkbox" name="nuevo_id" value="SI"><span>Si no está en la nómina, agregarlo con un ID nuevo (si no, queda como texto libre)</span></label>' : ''}</form>`, `<span class="grow"></span><button class="btn dark" data-a="ok-otro">Asignar</button>`),
   'ok-otro': () => { const f = $('[data-form=otro]'), o = leerForm(f), n = o.n; if (!n) return;
+    if (avisoOcupacion(f, choquesClaves(get('ausencias', f.dataset.id), f.dataset.k, n))) return;
     const v = !funcPorNombre(n) && !L.esIdF(n) && o.nuevo_id === 'SI' && adm() ? crearFuncionario(n) : n; setCob(f.dataset.id, f.dataset.k, v); cerrarModal(); },
   'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, b.curso_id);
     modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(b.curso_id || b.detalle)} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes</p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },

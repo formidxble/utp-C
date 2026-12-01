@@ -141,6 +141,50 @@ export function tramos(a, fecha) {
   for (const t of out) { const cs = [...new Set(t.xs.map(x => x.cubre))]; t.keys = t.xs.map(x => x.key).join(','); t.cubre = cs.length === 1 ? cs[0] : ''; t.parcial = cs.length > 1; t.codigo = t.cod + (t.cod2 ? '–' + t.cod2 : ''); }
   return out;
 }
+// ---------- ocupación de personas (alertas al asignar) ----------
+const LIBRES = new Set(['NOLECT', 'AULAREC']); // horas en que una persona puede tomar otro curso
+const DIA3 = d => DIAS[d].slice(0, 3);
+/** Usos de una persona en una fecha y tramo distintos de su horario: reemplazos ya asignados, actividades permanentes,
+ * reservas de espacios y eventos con responsable. Devuelve [{ id, txt }] (id = ficha de la persona o el texto). */
+/** Junta motivos iguales con horas seguidas o superpuestas en un solo tramo: [{ k, a, b }] → ["k (08:00–09:30)"]. */
+function juntarTramos(items) {
+  const por = new Map(); for (const it of items) (por.get(it.k) || por.set(it.k, []).get(it.k)).push([it.a, it.b]);
+  const out = []; for (const [k, l] of por) { l.sort((x, y) => x[0] - y[0]); let cur = l[0].slice();
+    for (const t of l.slice(1)) { if (t[0] <= cur[1] + 15) cur[1] = Math.max(cur[1], t[1]); else { out.push(k + ` (${hhmmM(cur[0])}–${hhmmM(cur[1])})`); cur = t.slice(); } }
+    out.push(k + ` (${hhmmM(cur[0])}–${hhmmM(cur[1])})`); }
+  return out;
+}
+const hhmmM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+export function usosDe(fecha, A, B, opt = {}) {
+  const out = [], d = dow(fecha);
+  for (const a of ausenciasDe(fecha)) { if (a.id === opt.excluirAus) continue;
+    for (const x of afectados(a, fecha)) if (x.cubre && tmin(x.b.ini) < B && tmin(x.b.fin) > A) out.push({ id: idPersona(x.cubre), k: `Ya cubre a ${nombreCorto(a.func_id || a.nombre)} en ${x.b.curso_id || 'otro curso'}`, a: tmin(x.b.ini), b: tmin(x.b.fin) }); }
+  for (const m of rutinaDe(fecha)) if (m.participantes_ids && tmin(m.ini) < B && tmin(m.fin) > A) for (const pid of String(m.participantes_ids).split(',')) out.push({ id: pid.trim(), k: m.titulo, a: tmin(m.ini), b: tmin(m.fin) });
+  for (const r of all('reservas')) if (r.fecha === fecha && r.func_id && tmin(r.ini) < B && tmin(r.fin) > A) out.push({ id: r.func_id, k: `Reserva: ${r.actividad || r.asignatura || 'espacio'} ${r.curso_id || r.grupo || ''}`.replace(/\s+/g, ' ').trim(), a: tmin(r.ini), b: tmin(r.fin) });
+  for (const e of eventosDe(fecha)) if (e.responsable && /\d{1,2}:\d{2}/.test(e.hora || '')) { const [a, b] = rangoHoras(e); if (a < B && b > A) out.push({ id: idPersona(e.responsable), k: `Actividad: ${e.titulo}`, a, b }); }
+  return out;
+}
+/** ¿Está ocupada la persona en ese tramo? Devuelve la lista de motivos (vacía si está libre).
+ * opt.excluirAus: ausencia que se está editando (sus propios reemplazos no cuentan). */
+export function conflictosPersona(valor, fecha, ini, fin, opt = {}) {
+  const id = idPersona(valor); if (!esIdF(id) || dow(fecha) > 5) return [];
+  const A = tmin(ini), B = tmin(fin), d = dow(fecha), out = [];
+  for (const a of ausenciasDe(fecha)) if (a.func_id === id && a.id !== opt.excluirAus && enJornada(a.jornada, ini, fin)) out.push(`Está ausente (${AUS_TIPOS[a.tipo] || a.tipo})`);
+  const items = [];
+  for (const b of all('bloques')) if (b.func_id === id && +b.dia === d && tmin(b.ini) < B && tmin(b.fin) > A && !LIBRES.has(b.tipo)) {
+    if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) continue; // su curso no tiene clases: está libre
+    items.push({ k: `${b.tipo === 'CLASE' ? 'Clase' : (TIPOS[b.tipo] || {}).n || b.tipo}${b.curso_id ? ' ' + b.curso_id : ''}${b.detalle ? ' · ' + String(b.detalle).split('·').pop().trim().slice(0, 40) : ''}`, a: tmin(b.ini), b: tmin(b.fin) });
+  }
+  for (const u of usosDe(fecha, A, B, opt)) if (u.id === id) items.push(u);
+  return [...out, ...juntarTramos(items)];
+}
+/** Bloques de horario de la misma persona que se traslapan con este bloque (al crear o editar un bloque). */
+export function choquesBloque(b) {
+  if (!b.func_id || !b.ini || !b.fin || LIBRES.has(b.tipo)) return [];
+  const A = tmin(b.ini), B = tmin(b.fin);
+  return all('bloques').filter(o => o.id !== b.id && o.func_id === b.func_id && +o.dia === +b.dia && tmin(o.ini) < B && tmin(o.fin) > A && !LIBRES.has(o.tipo))
+    .map(o => `${(TIPOS[o.tipo] || {}).n || o.tipo}${o.curso_id ? ' ' + o.curso_id : ''} (${DIA3(+o.dia)} ${o.ini}–${o.fin})`);
+}
 /** Conteo de reemplazos realizados por persona en el mes (equidad). */
 export function conteoMes(fecha) {
   const mes = fecha.slice(0, 7), n = {};
@@ -164,10 +208,8 @@ export function candidatos(fecha, ini, fin, curso) {
   const d = dow(fecha), A = tmin(ini), B = tmin(fin), aus = ausenciasDe(fecha), cnt = conteoMes(fecha), dur = B - A;
   const fuera = new Set(aus.filter(a => enJornada(a.jornada, ini, fin)).map(a => a.func_id).filter(Boolean));
   const ocupados = new Set(); // ya asignados a cubrir en un tramo que se traslapa
-  // ya asignados a cubrir a esa hora (bloque a bloque o con un reemplazo de período), en cualquier curso
-  for (const a of aus) for (const x of afectados(a, fecha)) if (x.cubre && tmin(x.b.ini) < B && tmin(x.b.fin) > A) ocupados.add(idPersona(x.cubre));
-  // actividades permanentes (reuniones fijas, talleres) a esa hora: sus participantes no están libres
-  for (const m of rutinaDe(fecha)) if (m.participantes_ids && tmin(m.ini) < B && tmin(m.fin) > A) for (const pid of String(m.participantes_ids).split(',')) ocupados.add(pid.trim());
+  // ocupados a esa hora: reemplazos ya asignados (en cualquier curso), actividades permanentes, reservas y eventos con responsable
+  for (const u of usosDe(fecha, A, B)) ocupados.add(u.id);
   const por = {}, enCurso = new Set(), ensena = new Set(), liberado = new Set();
   for (const b of all('bloques')) {
     if (curso && b.curso_id === curso && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) enCurso.add(b.func_id);
