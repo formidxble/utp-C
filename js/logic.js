@@ -141,6 +141,21 @@ export function tramos(a, fecha) {
   for (const t of out) { const cs = [...new Set(t.xs.map(x => x.cubre))]; t.keys = t.xs.map(x => x.key).join(','); t.cubre = cs.length === 1 ? cs[0] : ''; t.parcial = cs.length > 1; t.codigo = t.cod + (t.cod2 ? '–' + t.cod2 : ''); }
   return out;
 }
+// ---------- espacios: ocupación y reservas ----------
+/** Espacios que los docentes pueden pedir (columna `reservable` = SI en 05_Espacios). */
+export const espaciosReservables = () => all('espacios').filter(e => e.reservable === 'SI');
+/** Lo que ocupa un espacio en una fecha: clases con ese espacio, actividades permanentes, reservas y eventos con hora. [{ a, b, txt, tipo }] */
+export function ocupacionEspacio(espacio, fecha, opt = {}) {
+  const out = [], d = dow(fecha); if (d > 5) return out;
+  for (const b of all('bloques')) if (b.sala_id === espacio && +b.dia === d && b.tipo === 'CLASE' && !cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) out.push({ a: tmin(b.ini), b: tmin(b.fin), txt: `Clase ${b.curso_id || ''}`.trim(), tipo: 'clase' });
+  for (const m of rutinaDe(fecha)) if (m.sala_id === espacio) out.push({ a: tmin(m.ini), b: tmin(m.fin), txt: m.titulo, tipo: 'fijo' });
+  for (const r of all('reservas')) if (r.fecha === fecha && r.espacio_id === espacio && r.id !== opt.excluir) out.push({ a: tmin(r.ini), b: tmin(r.fin), txt: `Reservado: ${r.curso_id || r.grupo || ''} ${r.actividad || r.asignatura || ''}`.replace(/\s+/g, ' ').trim(), tipo: 'reserva', mia: r.func_id && r.func_id === opt.yo, id: r.id });
+  for (const e of eventosDe(fecha)) if (e.espacio_id === espacio && /\d{1,2}:\d{2}/.test(e.hora || '')) { const [a, b] = rangoHoras(e); out.push({ a, b, txt: e.titulo, tipo: 'evento' }); }
+  return out.sort((x, y) => x.a - y.a);
+}
+/** Motivos por los que un espacio no está libre en el tramo (vacío si se puede reservar). */
+export const choqueEspacio = (espacio, fecha, ini, fin, opt) => ocupacionEspacio(espacio, fecha, opt).filter(o => o.a < tmin(fin) && o.b > tmin(ini)).map(o => `${o.txt} (${hhmmM(o.a)}–${hhmmM(o.b)})`);
+
 // ---------- ocupación de personas (alertas al asignar) ----------
 const LIBRES = new Set(['NOLECT', 'AULAREC']); // horas en que una persona puede tomar otro curso
 const DIA3 = d => DIAS[d].slice(0, 3);

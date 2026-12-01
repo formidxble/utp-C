@@ -10,7 +10,8 @@ const llamarGAS = cuerpo => new Promise((ok, no) => google.script.run.withSucces
 const K = 'sigutp:';
 const db = {}, idx = {};
 let outbox = [], rev = 0, listeners = [], timer = null, syncing = false;
-export const estado = { sync: nube ? 'pendiente' : 'local', error: '', rol: nube ? '' : 'admin', email: '', ultima: 0 };
+export const estado = { sync: nube ? 'pendiente' : 'local', error: '', rol: nube ? '' : 'admin', email: '', yo: ls_get('yo', ''), ultima: 0 };
+function ls_get(k, d) { try { const v = localStorage.getItem('sigutp:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }
 
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(K + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -33,6 +34,9 @@ export function onChange(f) { listeners.push(f); }
 export const all = t => db[t] || [];
 export const get = (t, id) => (id == null || id === '') ? undefined : index(t).get(id);
 export const puedeEditar = () => estado.rol === 'admin' || estado.rol === 'editor';
+export const esDocente = () => estado.rol === 'docente';
+// Los docentes solo pueden escribir reservas de espacios (el servidor lo vuelve a verificar y fuerza que sean suyas).
+const puede = t => puedeEditar() || (t === 'reservas' && estado.rol === 'docente');
 export const esAdmin = () => estado.rol === 'admin';
 export function uid(p) { const a = new Uint8Array(6); crypto.getRandomValues(a); return p + '-' + Date.now().toString(36) + Array.from(a, x => x.toString(16).padStart(2, '0')).join('').slice(0, 6); }
 
@@ -41,8 +45,8 @@ function delLocal(t, id) { const m = index(t), old = m.get(id); if (old) { db[t]
 function encolar(op) { outbox = outbox.filter(o => !(o.t === op.t && o.id === op.id)); outbox.push(op); }
 function tras() { ls.set('outbox', outbox); emit(); programar(900); }
 
-export function put(t, row) { if (!puedeEditar()) return; setLocal(t, row); persist(t); encolar({ t, id: row.id, row }); tras(); return row; }
-export function del(t, id) { if (!puedeEditar()) return; delLocal(t, id); persist(t); encolar({ t, id, del: 1 }); tras(); }
+export function put(t, row) { if (!puede(t)) return; setLocal(t, row); persist(t); encolar({ t, id: row.id, row }); tras(); return row; }
+export function del(t, id) { if (!puede(t)) return; delLocal(t, id); persist(t); encolar({ t, id, del: 1 }); tras(); }
 /** Escritura masiva. reemplazar=true elimina las filas existentes que no vengan en `rows`. */
 export function bulk(t, rows, reemplazar) {
   if (!puedeEditar()) return;
@@ -95,9 +99,9 @@ export async function sincronizar() {
       // text/plain evita el preflight CORS que Apps Script no responde.
       const j = modoGAS ? await llamarGAS(JSON.stringify({ since: rev, ops: lote }))
         : await (await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token, since: rev, ops: lote }), redirect: 'follow' })).json();
-      if (!j.ok && (j.code === 403 || j.code === 400) && lote.length) { // el servidor rechazó los cambios: se descartan y se vuelve a bajar el estado real
+      if (!j.ok && (j.code === 403 || j.code === 400 || j.code === 409) && lote.length) { // el servidor rechazó los cambios: se descartan y se vuelve a bajar el estado real
         const env = new Set(lote); outbox = outbox.filter(o => !env.has(o)); ls.set('outbox', outbox); rev = 0; ls.set('rev', 0);
-        estado.sync = 'error'; estado.error = (j.error || 'Cambios rechazados') + ' Los cambios no autorizados se descartaron.'; setTimeout(sincronizar, 1500); return;
+        estado.sync = 'error'; estado.error = (j.error || 'Cambios rechazados') + (j.code === 409 ? '' : ' Los cambios no autorizados se descartaron.'); setTimeout(sincronizar, 1500); return;
       }
       if (!j.ok) { if (j.code === 401 && !modoGAS) { token = ''; sessionStorage.removeItem(K + 'tok'); estado.sync = 'sesion'; } else { estado.sync = 'error'; } estado.error = j.error || 'Error del servidor'; if (j.code === 403) { estado.rol = ''; ls.set('rol', ''); } return; }
       const enviados = new Set(lote); outbox = outbox.filter(o => !enviados.has(o)); ls.set('outbox', outbox);
@@ -110,7 +114,7 @@ export async function sincronizar() {
         for (const r of ch) { if (pend.has(t + '|' + r.id)) continue; if (r._del) delLocal(t, r.id); else { delete r._del; setLocal(t, r); } }
         persist(t);
       }
-      rev = j.rev; ls.set('rev', rev); if (completo) ls.set('completa', Date.now()); estado.rol = j.role; ls.set('rol', j.role); estado.email = j.email || estado.email; if (j.respaldo) estado.respaldo = j.respaldo;
+      rev = j.rev; ls.set('rev', rev); if (completo) ls.set('completa', Date.now()); estado.rol = j.role; ls.set('rol', j.role); estado.email = j.email || estado.email; if (j.yo !== undefined) { estado.yo = j.yo || ''; ls.set('yo', estado.yo); } if (j.respaldo) estado.respaldo = j.respaldo;
       // la Hoja se editó fuera de la app (a mano o con otra herramienta): se descarga todo de nuevo
       const ext = String(j.externo == null ? '' : j.externo);
       if (ext && ext !== ls.get('externo', '')) { ls.set('externo', ext); if (!completo) { rev = 0; ls.set('rev', 0); otra = true; } }

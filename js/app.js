@@ -3,10 +3,12 @@ import * as L from './logic.js';
 import { esc, $, ic, toast, modal, cerrarModal, campos, leerForm, initDrag, copiar } from './ui.js';
 import { importarArchivo, exportarLibro } from './io.js';
 import * as P from './plan.js';
+import * as DC from './docente.js';
 
 const CFG = window.SIG_CONFIG || {};
 const { all, get, put, del } = S;
 const ui = { hSec: 'hor', matCat: '', licMes: '', licTipo: 'LA', view: 'hoy', fecha: L.proximoHabil(L.hoy()), mes: '', hTab: 'curso', ciclo: '', curso: '', func: '', sabDia: 0, sabJ: 'M', edit: false, rutMes: false, edificio: 'ED_MATRIZ', cfg: 'datos', q: '', area: '' };
+const VISTAS_DOC = [['mi-dia', 'Mi día', 'home'], ['mi-semana', 'Mi semana', 'week'], ['pedir', 'Pedir espacio', 'pin']], DOC_RUTAS = VISTAS_DOC.map(v => v[0]);
 const VISTAS = [['hoy', 'Hoy', 'home'], ['semana', 'Semana', 'week'], ['calendario', 'Calendario', 'cal'], ['horarios', 'Horarios', 'grid']];
 const ed = () => S.puedeEditar(), adm = () => S.esAdmin();
 const lunes = () => L.lunesDe(ui.fecha);
@@ -33,15 +35,17 @@ function render(fondo) {
   const a = document.activeElement; // una actualización de fondo (sincronización) no debe pisar lo que se está escribiendo en línea
   if (fondo === true && a && a.closest && a.closest('#view') && a.dataset.inline) { pendFondo = true; return; }
   pendFondo = false;
-  $('#nav').innerHTML = VISTAS.map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('');
-  $('#bnav').innerHTML = VISTAS.map(([k, n, i]) => `<a href="#${k}" class="${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('');
+  const enDoc = S.esDocente() || DOC_RUTAS.includes(ui.view), NAV = enDoc ? VISTAS_DOC : VISTAS;
+  $('#nav').innerHTML = NAV.map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('') + (!S.esDocente() && !enDoc ? `<a href="#mi-dia" class="pill ghost" title="Ver la versión simplificada para docentes">Vista docente</a>` : '');
+  { const cfg = document.querySelector('.tools a[href="#config"]'); if (cfg) cfg.hidden = S.esDocente(); }
+  $('#bnav').innerHTML = NAV.map(([k, n, i]) => `<a href="#${k}" class="${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('');
   const e = S.estado, pend = S.pendientes();
   const st = { local: ['Modo local', 'gray'], ok: ['Sincronizado', 'green'], sincronizando: ['Sincronizando…', 'blue'], pendiente: ['Conectando…', 'blue'], offline: ['Sin conexión', 'amber'], error: ['Error de sincronización', 'pink'], sesion: ['Inicia sesión', 'amber'] }[e.sync];
   $('#sync').innerHTML = `<span class="dot ${st[1]}"></span><span class="lbl">${st[0]}${pend && S.nube ? ` · ${pend}` : ''}</span>`;
   $('#sync').title = e.error || (e.email ? e.email + ' · ' + e.rol : '');
   const v = $('#view'), y = window.scrollY;
   if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
-  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, plan: () => P.vPlan(head), config: vCfg }[ui.view] || vHoy)();
+  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, ...D.vistas, plan: () => P.vPlan(head), config: vCfg }[ui.view] || vHoy)();
   window.scrollTo(0, y);
   $('#login').hidden = !(S.nube && !S.sesionValida() && !S.estado.rol);
   $('#banner').innerHTML = S.nube && !S.sesionValida() && S.estado.rol ? `<div class="banner">${ic('alert')} Sesión expirada: ves la copia guardada en este dispositivo. <button class="btn sm" data-a="relogin">Iniciar sesión</button></div>` : (e.sync === 'error' && e.error ? `<div class="banner pink">${ic('alert')} ${esc(e.error)}</div>` : '');
@@ -578,7 +582,7 @@ const ESQ = {
   cursos: { n: 'Cursos', cols: [['id', 'Curso'], ['ciclo', 'Ciclo'], ['profesor_jefe_id', 'Profesor/a jefe'], ['equipo_pie_ids', 'Dupla / equipo PIE']], idEdit: 1,
     f: () => [{ k: 'id', label: 'Nombre del curso', req: 1, w: 'half' }, { k: 'orden', label: 'Orden', type: 'number', w: 'half' }, { k: 'ciclo', label: 'Ciclo', type: 'select', options: L.CICLOS, w: 'half' }, { k: 'jornada', label: 'Jornada', type: 'select', options: [['MANANA', 'Mañana'], ['TARDE', 'Tarde']], w: 'half' }, { k: 'sala_id', label: 'Sala base', type: 'select', options: optEsp() }, { k: 'profesor_jefe_id', label: 'Profesor/a jefe', type: 'select', options: [['', '— Sin jefatura —']].concat(funcOrd().filter(x => /docente/i.test(x.estamento || '')).map(x => [x.id, nc(x.nombre)])) }, { k: 'equipo_pie', label: 'Dupla / equipo PIE (nombres separados por coma)', max: 300, hint: 'Cada nombre se enlaza con su ficha de la nómina al guardar' }] },
   espacios: { n: 'Espacios', cols: [['nombre', 'Espacio'], ['edificio', 'Edificio'], ['capacidad', 'Capacidad'], ['encargado', 'Encargado/a']], pre: 'SALA',
-    f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'tipo', label: 'Tipo', w: 'half' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable', list: 'dl-func' }] },
+    f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'tipo', label: 'Tipo', w: 'half' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable', list: 'dl-func' }, { k: 'reservable', label: 'Los docentes pueden pedir este espacio', type: 'check', texto: 'Se puede reservar desde la vista de docentes' }] },
   matriz: { n: 'Matriz fija', cols: [['titulo', 'Actividad'], ['categoria', 'Categoría'], ['dia', 'Día'], ['ini', 'Inicio'], ['fin', 'Fin']], pre: 'REC',
     f: () => [{ k: 'titulo', label: 'Actividad', req: 1 }, { k: 'categoria', label: 'Categoría', type: 'select', options: Object.entries(L.MATRIZ_CAT) }, { k: 'dia', label: 'Día', type: 'select', options: [1, 2, 3, 4, 5].map(d => [d, L.DIAS[d]]), w: 'third' }, { k: 'ini', label: 'Inicio', type: 'time', w: 'third' }, { k: 'fin', label: 'Fin', type: 'time', w: 'third' }, { k: 'grupo', label: 'Ciclo / departamento', w: 'half' }, { k: 'sala_id', label: 'Espacio', type: 'select', options: optEsp(), w: 'half' }, { k: 'participantes', label: 'Participantes', type: 'textarea' }] },
   cumpleanos: { n: 'Cumpleaños', cols: [['nombre', 'Nombre'], ['dia', 'Día'], ['_mes', 'Mes']], pre: 'CU',
@@ -798,7 +802,9 @@ function swap(pref, a, b) { // intercambia día/horario de los bloques de dos ce
 }
 let ultimo = null; // último registro eliminado en modo edición (para Deshacer)
 function borrarRapido(t, id) { const r = get(t, id); if (!r) return; ultimo = { t, r }; del(t, id); toast(`Eliminado: ${String(r.titulo || '').slice(0, 40)}`, '', ['Deshacer', 'deshacer']); }
+const D = DC.crear({ ui, head, navFecha, nc, materia, cursoCorto, lunes, cursosOrd, redibujar: () => pedir(true) });
 const A = {
+  ...D.acciones,
   'modo-edit': () => { ui.edit = !ui.edit; },
   'ev-esp': el => { const e = get('eventos', el.dataset.id); if (e && ed()) put('eventos', { ...e, especial: L.esEspecial(e) ? 'NO' : 'SI' }); },
   'det-add': el => { const c = el.closest('.detedit').querySelector('.drows'); c.insertAdjacentHTML('beforeend', filaDet(el.dataset.t === 'sub' ? { sub: '' } : {})); const n = c.lastElementChild.querySelector('input'); if (n) n.focus(); },
@@ -885,6 +891,8 @@ document.addEventListener('change', e => {
   const el = e.target, c = el.dataset && el.dataset.c;
   if (c === 'sem') { const w = L.semanaDe(lunes()); if (w && ed()) { const { num, ...row } = w; put('semanas', { ...row, [el.dataset.k]: el.value.trim() }); toast('Guardado', 'ok'); } }
   else if (c === 'func') { ui.func = el.value; pedir(); }
+  else if (c === 'ver-como') { ui.verComo = el.value; pedir(); }
+  else if (el.dataset && el.dataset.pe) { if (D.alEscribir(el)) pedir(); }
   else if (P.cambioPlan(el)) pedir();
   else if (c === 'ev-sec') { const e = get('eventos', el.dataset.id); if (e && ed()) { put('eventos', { ...e, seccion: el.value }); toast('Movido a ' + L.SECCIONES[el.value].toLowerCase(), 'ok'); } }
   else if (c === 'import') { const file = el.files[0]; if (!file) return; if (file.size > 15e6) return toast('Archivo demasiado grande', 'err'); toast('Importando…'); importarArchivo(file).then(m => { toast(m, 'ok'); pedir(); }).catch(err => toast(err.message || 'No se pudo importar', 'err')); el.value = ''; }
@@ -895,6 +903,7 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset && el.dataset.c === 'q') { ui.q = el.value; const p = el.selectionStart; delete el.dataset.inline; render(); const n = $('[data-c=q]'); n.focus(); n.setSelectionRange(p, p); }
+  if (el.dataset && el.dataset.pe) D.alEscribir(el);
   if (el.closest('[data-form=aus]') && el.name === 'nombre') previaAusencia();
   if (el.closest('[data-form=aus]') && ['dias', 'fecha', 'hasta'].includes(el.name)) { // período: días corridos ⇄ fecha de término
     const f = el.closest('form'), de = f.querySelector('[name=fecha]').value, ha = f.querySelector('[name=hasta]'), di = f.querySelector('[name=dias]');
@@ -914,7 +923,7 @@ initDrag((src, dst) => {
 });
 
 // ============ arranque ============
-function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = VISTAS.some(v => v[0] === h) || h === 'config' || h === 'plan' ? h : 'hoy'; cerrarModal(); render(); window.scrollTo(0, 0); }
+function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = S.esDocente() ? (DOC_RUTAS.includes(h) ? h : 'mi-dia') : (VISTAS.some(v => v[0] === h) || DOC_RUTAS.includes(h) || h === 'config' || h === 'plan' ? h : 'hoy'); cerrarModal(); render(); window.scrollTo(0, 0); }
 S.cargarLocal();
 if (S.puedeEditar()) {
   const mig = all('eventos').map(L.migrarEvento).filter(Boolean); if (mig.length) S.bulk('eventos', mig); // nombres de columnas anteriores

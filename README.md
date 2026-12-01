@@ -192,3 +192,12 @@ node tests/semana.test.js Base_Unificada.xlsx /tmp  # modo edición, cumpleaños
 node tests/calendario.test.js Base_Unificada.xlsx /tmp  # mensual, formulario, repetidos y PDF de 1 hoja (44 semanas)
 ```
 (requieren Playwright).
+
+## Vista para docentes y asistentes
+
+Cada funcionario con correo en la nómina (columna `email` de `04_Funcionarios`) entra como **docente**; también se puede dar el rol en la hoja `usuarios`
+(`email`, `rol` = `docente`, `func_id` = su ficha). Ve solo **Mi día**, **Mi semana** y **Pedir espacio**:
+- El servidor no le envía planeación interna, correos ni horas de contrato; de las ausencias solo recibe los reemplazos que le tocan, sin motivo.
+- Solo puede escribir **sus propias reservas** de espacios (el servidor fuerza su ficha y rechaza dobles reservas y fechas pasadas).
+- Los espacios que se pueden pedir se marcan con `reservable = SI` (Ajustes → Espacios → «Se puede reservar»).
+- Administración la previsualiza con el botón **Vista docente** (selector «Ver como»).

@@ -19,7 +19,7 @@ const sandbox = { console, JSON, Date, Math, String, Number, Object, Array, enco
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }, getProperties: () => ({ ...props }), setProperties: o => Object.assign(props, o) }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; } }) },
   LockService: { getScriptLock: () => ({ waitLock() { }, tryLock: () => true, releaseLock() { } }) },
-  Utilities: { formatDate: d => d.toISOString().slice(0, 16), DigestAlgorithm: { SHA_256: 1 }, computeDigest: (a, s) => [...crypto.createHash('sha256').update(s).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') },
+  Utilities: { formatDate: (d, tz, f) => /HH/.test(f || '') ? d.toISOString().slice(0, 16) : d.toISOString().slice(0, 10), DigestAlgorithm: { SHA_256: 1 }, computeDigest: (a, s) => [...crypto.createHash('sha256').update(s).digest()], base64EncodeWebSafe: b => Buffer.from(b).toString('base64url') },
   UrlFetchApp: { fetch: u => { // imita tokeninfo: el "token" de prueba es header.payload.firma con firma "ok"
     const t = decodeURIComponent(u.split('id_token=')[1]).split('.'); let c = null; try { c = JSON.parse(Buffer.from(t[1], 'base64url').toString()); } catch { }
     const ok = c && t[2] === 'ok'; return { getResponseCode: () => ok ? 200 : 400, getContentText: () => JSON.stringify(c) }; } },
@@ -30,6 +30,7 @@ if (process.env.PREFILL) { // como la Hoja real: pestañas con datos, sin column
   ss.insertSheet('VISTA_NOVIEMBRE').d = [['NOVIEMBRE']]; }
 sandbox.instalar(); props.GOOGLE_CLIENT_ID = CID;
 sheets.usuarios.appendRow(['editor@colegio.test', 'editor', '']); sheets.usuarios.appendRow(['lector@colegio.test', 'lector', '']);
+sheets.usuarios.appendRow(['docente@colegio.test', 'docente', '', 'F28']); sheets.usuarios.appendRow(['docente2@colegio.test', 'docente', '', 'F33']); sheets.usuarios.appendRow(['sinficha@colegio.test', 'docente', '', '']);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 http.createServer((req, res) => {
   if (req.url === '/exec' && req.method === 'POST') { let b = ''; req.on('data', c => b += c); req.on('end', () => { const out = sandbox.doPost({ postData: { contents: b } }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(out.t); }); return; }

@@ -18,7 +18,7 @@ var TABLAS = {
   ausencias: ['id', 'fecha', 'hasta', 'func_id', 'nombre', 'tipo', 'jornada', 'nota', 'cobertura'],
   funcionarios: ['id', 'nombre', 'estamento', 'departamento', 'cargo', 'jefatura', 'horas_contrato', 'horas_lectivas', 'horas_no_lectivas', 'email', 'cubre_ciclos'],
   cursos: ['id', 'orden', 'ciclo', 'jornada', 'sala_id', 'profesor_jefe', 'equipo_pie', 'profesor_jefe_id', 'equipo_pie_ids'],
-  espacios: ['id', 'nombre', 'edificio', 'tipo', 'capacidad', 'encargado'],
+  espacios: ['id', 'nombre', 'edificio', 'tipo', 'capacidad', 'encargado', 'reservable'],
   bloques: ['id', 'func_id', 'dia', 'ini', 'fin', 'tipo', 'curso_id', 'detalle', 'sala_id'],
   matriz: ['id', 'categoria', 'dia', 'ini', 'fin', 'titulo', 'grupo', 'sala_id', 'participantes', 'participantes_ids'],
   cumpleanos: ['id', 'nombre', 'dia', 'mes', 'func_id'],
@@ -30,6 +30,9 @@ var TABLAS = {
 var META = ['_rev', '_del', '_por'];
 var SOLO_ADMIN = { funcionarios: 1, cursos: 1, espacios: 1, bloques: 1, matriz: 1, semanas: 1 };
 var MAX_OPS = 1500, MAX_CELDA = 4000;
+// Datos que reciben los docentes: sin planeación interna, sin correos ni horas de contrato, y de las ausencias solo el reemplazo que les toca (sin motivo).
+var DOCENTE_NO = { proyectos: 1, tareas: 1 };
+var DOCENTE_COLS = { funcionarios: ['id', 'nombre', 'estamento', 'departamento', 'cargo'], ausencias: ['id', 'fecha', 'hasta', 'func_id', 'jornada', 'cobertura'] };
 
 /** Ejecutar UNA vez: prepara las pestañas (agrega columnas de control) y te registra como administrador. */
 function instalar() {
@@ -40,7 +43,7 @@ function instalar() {
     for (var r = 1; r < vals.length; r++) { var v = vals[r][cr]; if (!v && vals[r][0]) hay = true; marcas.push([v || (vals[r][0] ? String(rev) : '')]); }
     if (hay) sh.getRange(2, cr + 1, marcas.length, 1).setNumberFormat('@').setValues(marcas);
   });
-  var u = ss.getSheetByName('usuarios') || hoja_(ss, 'usuarios', ['email', 'rol', 'nombre']);
+  var u = hoja_(ss, 'usuarios', ['email', 'rol', 'nombre', 'func_id']); // func_id: ficha de la nómina (rol docente)
   if (u.getLastRow() < 2) u.appendRow([Session.getEffectiveUser().getEmail().toLowerCase(), 'admin', 'Administrador/a']);
   p.setProperty('REV', String(rev));
   if (!p.getProperty('EXTERNO')) p.setProperty('EXTERNO', '1');
@@ -80,11 +83,11 @@ function api(cuerpo) {
   try {
     var email = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
     if (!email) return JSON.stringify({ ok: false, code: 401, error: 'No se pudo identificar tu cuenta. Entra con tu cuenta del colegio.' });
-    var role = rol_(email);
+    var us = usuarioDe_(email), role = us.role;
     if (!role) return JSON.stringify({ ok: false, code: 403, error: 'La cuenta ' + email + ' no está autorizada. Pide acceso a la Jefatura de UTP.' });
     var req = JSON.parse(cuerpo || '{}');
     if (!(req.ops || []).length) { try { respaldar_(false); } catch (e) { console.error('respaldo', e); } } // al abrir la app: copia si corresponde
-    return JSON.stringify(procesar_(req, { ok: true, email: email, role: role }));
+    return JSON.stringify(procesar_(req, { ok: true, email: email, role: role, func_id: us.func_id }));
   } catch (err) { console.error(err); return JSON.stringify({ ok: false, code: 500, error: 'Error interno del servidor.' }); }
 }
 
@@ -135,6 +138,11 @@ function procesar_(req, u) {
   var ops = req.ops || [];
   if (ops.length > MAX_OPS) return { ok: false, code: 413, error: 'Demasiados cambios en una sola petición.' };
   if (ops.length && u.role === 'lector') return { ok: false, code: 403, error: 'Tu cuenta es de solo lectura.' };
+  if (ops.length && u.role === 'docente') { // docentes: solo sus propias reservas de espacios
+    if (!u.func_id) return { ok: false, code: 403, error: 'Tu cuenta aún no está vinculada a la nómina. Pide a UTP que agregue tu correo.' };
+    if (ops.length > 10) return { ok: false, code: 413, error: 'Demasiados cambios en una sola petición.' };
+    for (var d = 0; d < ops.length; d++) if (ops[d].t !== 'reservas') return { ok: false, code: 403, error: 'Tu cuenta solo puede pedir espacios.' };
+  }
   for (var i = 0; i < ops.length; i++) {
     if (!TABLAS[ops[i].t] || typeof ops[i].id !== 'string' || !ops[i].id) return { ok: false, code: 400, error: 'Operación inválida.' };
     if (SOLO_ADMIN[ops[i].t] && u.role !== 'admin' && !(ops[i].t === 'semanas' && !ops[i].del))
@@ -142,8 +150,41 @@ function procesar_(req, u) {
   }
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
-  try { return sincronizar_(ops, Number(req.since) || 0, u); }
+  try {
+    var bad = validarReservas_(ops, u); if (bad) return bad;
+    return sincronizar_(ops, Number(req.since) || 0, u);
+  }
   finally { lock.releaseLock(); }
+}
+
+/** Reservas: un docente solo crea o borra las suyas (func_id forzado a su ficha) y nunca se acepta una que se traslape con otra del mismo espacio.
+ * La validación de traslape corre solo en cambios pequeños (el administrador puede cargar un historial completo de una vez). */
+function validarReservas_(ops, u) {
+  var rs = ops.filter(function (o) { return o.t === 'reservas'; }); if (!rs.length) return null;
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJAS.reservas); if (!sh) return null;
+  var vals = sh.getDataRange().getDisplayValues(), h = vals[0], col = {}; h.forEach(function (x, i) { col[x] = i; });
+  var ex = {}, lista = [];
+  for (var r = 1; r < vals.length; r++) { var f = vals[r]; if (!f[col.id] || (col._del != null && f[col._del])) continue; var it = { id: f[col.id], fecha: f[col.fecha], ini: f[col.ini], fin: f[col.fin], esp: f[col.espacio_id], fid: f[col.func_id], quien: f[col.responsable] }; ex[it.id] = it; lista.push(it); }
+  var mins = function (t) { var m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+  var nuevas = [];
+  for (var i = 0; i < rs.length; i++) {
+    var o = rs[i], viejo = ex[o.id];
+    if (u.role === 'docente') {
+      if (viejo && viejo.fid !== u.func_id) return { ok: false, code: 403, error: 'Solo puedes modificar tus propias reservas.' };
+      if (!o.del) { var row = o.row || {}; row.func_id = u.func_id; row.origen = 'SIG-UTP'; o.row = row; }
+    }
+    if (o.del || ops.length > 20) continue;
+    var w = o.row || {}, a = mins(w.ini), b = mins(w.fin);
+    if (!/^\d{4}-\d\d-\d\d$/.test(String(w.fecha || '')) || !(a >= 0) || !(b > a) || !w.espacio_id) return { ok: false, code: 400, error: 'La reserva necesita fecha, espacio y un horario válido.' };
+    if (u.role === 'docente' && w.fecha < Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')) return { ok: false, code: 400, error: 'No se pueden pedir espacios en fechas pasadas.' };
+    nuevas.push({ id: o.id, fecha: w.fecha, a: a, b: b, esp: w.espacio_id });
+  }
+  for (var n = 0; n < nuevas.length; n++) {
+    var x = nuevas[n], todas = lista.map(function (e) { return { id: e.id, fecha: e.fecha, a: mins(e.ini), b: mins(e.fin), esp: e.esp, quien: e.quien }; }).concat(nuevas.slice(0, n));
+    for (var k = 0; k < todas.length; k++) { var y = todas[k]; if (y.id !== x.id && y.fecha === x.fecha && y.esp === x.esp && y.a < x.b && y.b > x.a)
+      return { ok: false, code: 409, error: 'Ese espacio ya está reservado de ' + Math.floor(y.a / 60) + ':' + ('0' + y.a % 60).slice(-2) + ' a ' + Math.floor(y.b / 60) + ':' + ('0' + y.b % 60).slice(-2) + (y.quien ? ' (' + y.quien + ')' : '') + '. Elige otro horario.' }; }
+  }
+  return null;
 }
 
 function sincronizar_(ops, since, u) {
@@ -160,6 +201,7 @@ function sincronizar_(ops, since, u) {
   if (ops.length) rev++;
   var changes = {};
   Object.keys(TABLAS).forEach(function (t) {
+    if (u.role === 'docente' && DOCENTE_NO[t]) return; // los docentes no reciben planeación interna
     var tocada = porTabla[t], trev = Number(all['REV_' + t]) || 0;
     if (!tocada && trev <= since && since > 0) return; // sin novedades: no se lee la hoja
     var sh = ss.getSheetByName(HOJAS[t]);
@@ -190,15 +232,17 @@ function sincronizar_(ops, since, u) {
     for (var k = 1; k < vals.length; k++) {
       var rr = Number(vals[k][col._rev]) || 0;
       if (rr <= desde || !vals[k][col.id]) continue;
-      var obj = {};
-      TABLAS[t].forEach(function (c) { var v = vals[k][col[c]]; if (v !== '' && v != null) obj[c] = v.charAt(0) === "'" ? v.slice(1) : v; });
+      var obj = {}, cols = u.role === 'docente' && DOCENTE_COLS[t] ? DOCENTE_COLS[t] : TABLAS[t];
+      cols.forEach(function (c) { var v = vals[k][col[c]]; if (v !== '' && v != null) obj[c] = v.charAt(0) === "'" ? v.slice(1) : v; });
+      if (u.role === 'docente' && t === 'ausencias' && String(vals[k][col.cobertura] || '').indexOf(':"' + u.func_id + '"') < 0) { // solo los reemplazos que le tocan a esta persona
+        if (since > 0) out.push({ id: obj.id, _del: 1 }); continue; }
       if (vals[k][col._del]) { if (since === 0) continue; obj._del = 1; }
       out.push(obj);
     }
     if (out.length) changes[t] = out;
   });
   if (ops.length) { SpreadsheetApp.flush(); nuevas.REV = String(rev); nuevas.ULTIMA = String(Date.now()); props.setProperties(nuevas); }
-  return { ok: true, rev: rev, externo: Number(all.EXTERNO) || 0, respaldo: Number(all.RESPALDO) || 0, role: u.role, email: u.email, changes: changes };
+  return { ok: true, rev: rev, externo: Number(all.EXTERNO) || 0, respaldo: Number(all.RESPALDO) || 0, role: u.role, email: u.email, yo: u.func_id || '', changes: changes };
 }
 
 /** Texto plano acotado; neutraliza valores que Sheets interpretaría como fórmula. */
@@ -224,20 +268,28 @@ function autenticar_(token) {
     email = String(c.email).toLowerCase();
     cache.put(key, email, Math.max(1, Math.min(600, Number(c.exp) - Math.floor(Date.now() / 1000))));
   }
-  var role = rol_(email);
-  if (!role) return { ok: false, code: 403, error: 'La cuenta ' + email + ' no está autorizada. Pide acceso a la Jefatura de UTP.' };
-  return { ok: true, email: email, role: role };
+  var us = usuarioDe_(email);
+  if (!us.role) return { ok: false, code: 403, error: 'La cuenta ' + email + ' no está autorizada. Pide acceso a la Jefatura de UTP.' };
+  return { ok: true, email: email, role: us.role, func_id: us.func_id };
 }
-function rol_(email) {
-  var cache = CacheService.getScriptCache(), k = 'rol_' + email, r = cache.get(k);
-  if (r != null) return r;
-  var vals = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('usuarios').getDataRange().getDisplayValues();
-  r = '';
-  for (var i = 1; i < vals.length; i++) if (String(vals[i][0]).trim().toLowerCase() === email) { r = String(vals[i][1]).trim().toLowerCase(); break; }
-  if (['admin', 'editor', 'lector'].indexOf(r) < 0) r = '';
-  cache.put(k, r, 120); // cambios de permisos tardan hasta 2 minutos en aplicarse
-  return r;
+/** Rol y ficha de una cuenta. Roles: admin, editor, lector (hoja `usuarios`) y docente. Un correo que no está en `usuarios` pero sí en
+ * la nómina (columna email de 04_Funcionarios) entra como docente: ve su semana/día y pide espacios. Los cambios de permisos tardan 2 minutos. */
+function usuarioDe_(email) {
+  var cache = CacheService.getScriptCache(), k = 'usr_' + email, c = cache.get(k);
+  if (c != null) return JSON.parse(c);
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), r = '', fid = '', vals = ss.getSheetByName('usuarios').getDataRange().getDisplayValues(), h = vals[0], ic = h.indexOf('func_id');
+  for (var i = 1; i < vals.length; i++) if (String(vals[i][0]).trim().toLowerCase() === email) { r = String(vals[i][1]).trim().toLowerCase(); fid = ic >= 0 ? String(vals[i][ic]).trim() : ''; break; }
+  if (['admin', 'editor', 'lector', 'docente'].indexOf(r) < 0) r = '';
+  var sf = ss.getSheetByName(HOJAS.funcionarios);
+  if (sf && (!r || (r === 'docente' && !fid))) { // nómina: correo → ficha
+    var fv = sf.getDataRange().getDisplayValues(), fh = fv[0], ie = fh.indexOf('email'), ii = fh.indexOf('id'), id = fh.indexOf('_del');
+    if (ie >= 0) for (var n = 1; n < fv.length; n++) if (!(id >= 0 && fv[n][id]) && String(fv[n][ie]).trim().toLowerCase() === email) { fid = fv[n][ii]; if (!r) r = 'docente'; break; }
+  }
+  var o = { role: r, func_id: fid };
+  cache.put(k, JSON.stringify(o), 120);
+  return o;
 }
+function rol_(email) { return usuarioDe_(email).role; }
 
 /** Mantenimiento opcional: elimina físicamente las filas borradas (ejecutar a fin de semestre). */
 function purgarEliminados() {
