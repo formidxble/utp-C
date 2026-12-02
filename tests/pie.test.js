@@ -7,14 +7,17 @@ const { chromium } = require('playwright'); const assert = require('assert');
   await p.setInputFiles('input[type=file] >> nth=0', base); await p.waitForFunction(() => document.querySelector('#toast').textContent.includes('Base unificada cargada'), null, { timeout: 20000 });
   const r = await p.evaluate(async () => {
     const L = await import('/js/logic.js'), S = await import('/js/store.js'), nom = id => (S.get('funcionarios', id) || {}).nombre || id;
-    const eq = id => L.equipoCurso(S.get('cursos', id)).map(nom);
-    const c = L.candidatos('2026-11-10', '09:45', '10:30', '3° MEDIO A'); // martes: electivo 1
-    return { eq1A: eq('1° BÁSICO A'), eq4B: eq('4° MEDIO B'), pieCurso: c.filter(x => x.grupo === 'PIE_CURSO').map(x => nom(x.id)), c1: L.candidatos('2026-11-10', '08:00', '08:45', '1° BÁSICO A').filter(x => x.grupo === 'PIE_CURSO').map(x => nom(x.id)) };
+    const eq = id => L.equipoCurso(S.get('cursos', id)).map(nom), pc = (f, i, t, u) => L.candidatos(f, i, t, u).filter(x => x.grupo === 'PIE_CURSO').map(x => nom(x.id));
+    const uni = n => L.unidadBloque(S.all('bloques').find(b => b.tipo === 'CLASE' && b.dia == 2 && b.ini === '09:45' && /Electivo 1/.test(b.detalle) && new RegExp(n, 'i').test(b.detalle)));
+    const fis = uni('Física'), eco = uni('Economía');
+    return { fis, eco, eq1A: eq('1° BÁSICO A'), eq4B: eq('4° MEDIO B'), pFis: pc('2026-11-10', '09:45', '10:30', fis), pEco: pc('2026-11-10', '09:45', '10:30', eco), pCurso: pc('2026-11-10', '09:45', '10:30', '3° MEDIO A'), refuerzo: pc('2026-11-09', '08:15', '09:00', '1° BÁSICO A') };
   });
   console.log(JSON.stringify(r));
+  assert(/^E1·/.test(r.fis) && /^E1·/.test(r.eco), 'el docente de electivo se cubre como electivo, no como curso');
   assert(r.eq1A.some(n => /Valenzuela/.test(n)), 'Carolina Valenzuela en el equipo de 1° Básico A');
-  assert(r.eq4B.some(n => /Espinoza/.test(n)), 'quien acompaña electivos aparece en el equipo del curso');
-  assert(r.pieCurso.some(n => /Espinoza/.test(n)) && r.pieCurso.some(n => /Tiznado/.test(n)), 'PIE de electivo (anotado en otro curso del nivel) aparece como PIE en el curso: ' + r.pieCurso);
-  assert(r.c1.length > 0, '1° ciclo conserva su PIE en el curso');
+  assert(r.pFis.length === 1 && /Rodríguez/.test(r.pFis[0]), 'Física: solo su PIE (R. Rodríguez): ' + r.pFis);
+  assert(r.pEco.length === 1 && /Tiznado/.test(r.pEco[0]), 'Economía: solo su PIE (J. Tiznado): ' + r.pEco);
+  assert(!r.pCurso.some(n => /Espinoza|Tiznado|Silva|Ortiz|Rodríguez/.test(n)), 'en el horario de electivo los cursos no tienen PIE propio: ' + r.pCurso);
+  assert(r.refuerzo.some(n => /Valenzuela/.test(n)), 'refuerzo PIE según base de Leandro: ' + r.refuerzo);
   assert.equal(errs.length, 0, errs.join('|')); console.log('✓ equipo PIE derivado y PIE de electivos'); await b.close();
 })().catch(e => { console.error('✗', e.message); process.exit(1); });

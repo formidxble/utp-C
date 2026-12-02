@@ -86,6 +86,16 @@ estado.rol = nube ? ls.get('rol', '') : 'admin';
 
 // ---------- sincronización ----------
 function programar(ms) { if (!nube) return; clearTimeout(timer); timer = setTimeout(sincronizar, ms); }
+/** Administración: últimos ingresos a la plataforma (la hoja `accesos` del servidor). Devuelve filas [fecha_hora, email, rol, func_id, via] o null. */
+export async function cargarAccesos() {
+  if (!nube || estado.rol !== 'admin') return null;
+  try {
+    const cuerpo = { since: rev, ops: [], accesos: true };
+    const j = modoGAS ? await llamarGAS(JSON.stringify(cuerpo))
+      : await (await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token, ...cuerpo }), redirect: 'follow' })).json();
+    return j.ok ? (j.accesos || []) : null;
+  } catch (e) { return null; }
+}
 export async function sincronizar() {
   if (!nube || syncing) return;
   if (!sesionValida()) { estado.sync = 'sesion'; emit(); return; }

@@ -116,7 +116,7 @@ export function cursosDelPeriodo(a) {
   const dias = new Set(); for (let f = a.fecha; f <= (a.hasta || a.fecha); f = addDias(f, 1)) { if (dow(f) <= 5) dias.add(dow(f)); if (dias.size === 5) break; }
   const m = new Map();
   for (const b of all('bloques').filter(b => b.func_id === a.func_id && b.tipo === 'CLASE' && dias.has(+b.dia) && enJornada(a.jornada, b.ini, b.fin)).sort((x, y) => x.dia - y.dia || tmin(x.ini) - tmin(y.ini))) {
-    const k = cursoClave(b), r = m.get(k) || { clave: k, curso: b.curso_id || '', detalle: b.detalle || '', bloques: [], tramos: [] };
+    const k = cursoClave(b), r = m.get(k) || { clave: k, curso: b.curso_id || '', unidad: unidadBloque(b), detalle: b.detalle || '', bloques: [], tramos: [] };
     const t = r.tramos[r.tramos.length - 1];
     if (t && t.dia === +b.dia && t.fin === b.ini) t.fin = b.fin; else r.tramos.push({ dia: +b.dia, ini: b.ini, fin: b.fin });
     r.bloques.push(b); m.set(k, r);
@@ -223,10 +223,15 @@ const esPIE = f => /pie/i.test(f.estamento || '') || /pie/i.test(f.departamento 
 export function equipoCurso(c) {
   const ids = [], add = x => { const q = idPersona(x); if (q && !ids.includes(q)) ids.push(q); };
   String(c.equipo_pie_ids || '').split(',').forEach(x => x.trim() && add(x.trim()));
-  for (const b of all('bloques')) if (b.curso_id === c.id && (b.tipo === 'CODOC' || b.tipo === 'AULAREC') && b.func_id) { const f = get('funcionarios', b.func_id); if (f && esPIE(f)) add(b.func_id); }
+  for (const b of all('bloques')) if (b.curso_id === c.id && !electivoDe(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC') && b.func_id) { const f = get('funcionarios', b.func_id); if (f && esPIE(f)) add(b.func_id); }
   return ids;
 }
-const esMedio = id => /^[34]\s*°\s*medio/i.test(String(id || ''));
+/** Electivos de 3° y 4° medio: los cursos se desarman y el PIE acompaña al electivo completo, no a un curso.
+ * El docente y el PIE de un electivo comparten la unidad «E<n>·<nombre>» (detalle «… Electivo 1 · Física»). */
+export const electivoDe = b => { const m = /electivo\s*(\d)\s*·\s*(.+?)\s*$/i.exec(String(b.detalle || '')); return m ? 'E' + m[1] + '·' + m[2].trim() : ''; };
+/** Unidad que se cubre: el curso o, en un electivo, el electivo. */
+export const unidadBloque = b => b.curso_id || electivoDe(b);
+const esUnidadElectivo = u => /^E\d·/.test(u || '');
 /** ¿Quién puede cubrir el tramo ini–fin del curso? Presentes, sin otra cobertura en ese tramo, clasificados por prioridad. */
 export function candidatos(fecha, ini, fin, curso) {
   const d = dow(fecha), A = tmin(ini), B = tmin(fin), aus = ausenciasDe(fecha), cnt = conteoMes(fecha), dur = B - A;
@@ -235,12 +240,10 @@ export function candidatos(fecha, ini, fin, curso) {
   // ocupados a esa hora: reemplazos ya asignados (en cualquier curso), actividades permanentes, reservas y eventos con responsable
   for (const u of usosDe(fecha, A, B)) ocupados.add(u.id);
   const por = {}, enCurso = new Set(), ensena = new Set(), liberado = new Set();
-  // 3° y 4° medio: en un electivo se mezclan los cursos, así que el PIE que acompaña el electivo está anotado en otro curso del nivel
-  const elec = esMedio(curso) && all('bloques').some(b => b.tipo === 'CLASE' && b.curso_id === curso && +b.dia === d && /electivo/i.test(b.detalle || '') && tmin(b.ini) < B && tmin(b.fin) > A);
-  const delCurso = cid => cid === curso || (elec && esMedio(cid));
+  const esEl = esUnidadElectivo(curso), uni = b => esEl ? electivoDe(b) === curso : (b.curso_id === curso && !electivoDe(b));
   for (const b of all('bloques')) {
-    if (curso && delCurso(b.curso_id) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) enCurso.add(b.func_id);
-    if (curso && b.curso_id === curso && b.tipo === 'CLASE') ensena.add(b.func_id); // le hace clases a ese curso (punto verde)
+    if (curso && uni(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) enCurso.add(b.func_id);
+    if (curso && b.tipo === 'CLASE' && (esEl ? electivoDe(b) === curso : b.curso_id === curso)) ensena.add(b.func_id); // le hace clases a ese curso (punto verde)
     if (+b.dia !== d || tmin(b.ini) >= B || tmin(b.fin) <= A) continue;
     if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) { liberado.add(b.func_id); (por[b.func_id] = por[b.func_id] || []); continue; } // su curso no tiene clases: queda libre
     (por[b.func_id] = por[b.func_id] || []).push(b);
@@ -253,10 +256,10 @@ export function candidatos(fecha, ini, fin, curso) {
     const libre = b => b.tipo === 'NOLECT' || b.tipo === 'AULAREC', pie = esPIE(f);
     if (!bs.length && liberado.has(id)) { out.push({ id, nombre: f.nombre, grupo: pie ? 'OTRO' : 'DOC', tipo: 'LIBERADO', liberado: 1, ensena: ensena.has(id), n: cnt[f.id] || 0 }); continue; }
     let g = '';
-    if (curso && bs.some(b => b.tipo === 'CODOC' && delCurso(b.curso_id) && solapa(b) >= Math.min(20, dur))) g = 'PIE_CURSO';
-    else if (bs.every(b => libre(b) || (b.tipo === 'CODOC' && delCurso(b.curso_id)))) {
+    if (curso && bs.some(b => b.tipo === 'CODOC' && uni(b) && solapa(b) >= Math.min(20, dur))) g = 'PIE_CURSO';
+    else if (bs.every(b => libre(b) || (b.tipo === 'CODOC' && uni(b)))) {
       const ar = bs.some(b => b.tipo === 'AULAREC');
-      if (pie && ar && curso && (enCurso.has(id) || bs.some(b => delCurso(b.curso_id)))) g = 'PIE_AR';
+      if (pie && ar && curso && (enCurso.has(id) || bs.some(b => uni(b)))) g = 'PIE_AR';
       else if (!pie) g = 'DOC';
       else g = 'OTRO';
     }
@@ -264,7 +267,7 @@ export function candidatos(fecha, ini, fin, curso) {
     out.push({ id, nombre: f.nombre, grupo: g, tipo: bs.some(b => b.tipo === 'NOLECT') ? 'NOLECT' : 'AULAREC', liberado: liberado.has(id) ? 1 : 0, ensena: ensena.has(id), n: cnt[f.id] || 0 });
   }
   // equipo de convivencia / orientación: disponible para tomar cursos de los ciclos indicados (columna cubre_ciclos)
-  const ciclo = curso ? ((get('cursos', curso) || {}).ciclo || '') : '';
+  const ciclo = esEl ? 'Enseñanza Media' : curso ? ((get('cursos', curso) || {}).ciclo || '') : '';
   if (ciclo) for (const f of all('funcionarios')) {
     if (!f.cubre_ciclos || por[f.id] || fuera.has(f.id) || ocupados.has(f.id) || out.some(x => x.id === f.id)) continue;
     if (String(f.cubre_ciclos).split(',').map(x => x.trim()).includes(ciclo)) out.push({ id: f.id, nombre: f.nombre, grupo: 'CONV', tipo: 'CONV', ensena: false, n: cnt[f.id] || 0 });

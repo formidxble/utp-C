@@ -201,3 +201,6 @@ Cada funcionario con correo en la nómina (columna `email` de `04_Funcionarios`)
 - Solo puede escribir **sus propias reservas** de espacios (el servidor fuerza su ficha y rechaza dobles reservas y fechas pasadas).
 - Los espacios que se pueden pedir se marcan con `reservable = SI` (Ajustes → Espacios → «Se puede reservar»).
 - Administración la previsualiza con el botón **Vista docente** (selector «Ver como»).
+
+## Registro de ingresos
+Cada visita (primera petición tras 30 min sin actividad) agrega una fila a la pestaña `accesos` de la Hoja (fecha_hora, email, rol, func_id, vía). La administración la ve en **Configuración → Datos y conexión → Ingresos a la plataforma**. Tras actualizar `Code.gs`, ejecuta `instalar()` una vez para crear la pestaña (también se crea sola al primer ingreso).

@@ -63,7 +63,7 @@ const LEYENDA_COB = `<div class="cob-ley"><span class="g-verde">PIE en el curso<
 function chipsCobertura(a, t, fecha) {
   if (t.cubre) return `<div class="cubre"><span class="tag ${t.cubre === L.NO_REQUIERE ? 'gray' : 'green'}">${ic('check')} ${esc(t.cubre === L.NO_REQUIERE ? 'No requiere reemplazo' : nc(t.cubre))}</span>${ed() ? `<button class="ibtn sm" data-a="descubrir" data-id="${a.id}" data-k="${t.keys}" aria-label="Quitar reemplazo">${ic('x')}</button>` : ''}</div>`;
   if (!ed()) return `<span class="tag pink">${t.parcial ? 'Cubierto en parte' : 'Sin cubrir'}</span>`;
-  const c = L.candidatos(fecha, t.ini, t.fin, t.b.curso_id), prim = c.filter(p => p.grupo !== 'DOC' && p.grupo !== 'OTRO'), doc = c.filter(p => p.grupo === 'DOC').sort((x, y) => (y.ensena ? 1 : 0) - (x.ensena ? 1 : 0)); // primero quien conoce al curso
+  const c = L.candidatos(fecha, t.ini, t.fin, L.unidadBloque(t.b)), prim = c.filter(p => p.grupo !== 'DOC' && p.grupo !== 'OTRO'), doc = c.filter(p => p.grupo === 'DOC').sort((x, y) => (y.ensena ? 1 : 0) - (x.ensena ? 1 : 0)); // primero quien conoce al curso
   const vis = prim.concat(doc.slice(0, 3)), resto = c.length - vis.length;
   return `<div class="chips">${vis.map(p => chipCand(p, a, t.keys)).join('')}
     ${resto > 0 ? `<button class="chip g-rojo otros" data-a="mas-cand" data-id="${a.id}" data-k="${t.keys}" data-ini="${t.ini}" data-fin="${t.fin}">Otros (${resto})</button>` : ''}${!c.length ? '<span class="muted sm">Nadie disponible · </span>' : ''}
@@ -442,7 +442,7 @@ function mReemplazos(id, nuevo) {
   const fechaDia = d => { for (let f = a.fecha; f <= fin; f = L.addDias(f, 1)) if (L.dow(f) === d) return f; return ''; };
   const candCurso = r => {
     let res = null;
-    for (const t of r.tramos) { const f = fechaDia(t.dia); if (!f) continue; const m = new Map(L.candidatos(f, t.ini, t.fin, r.curso).map(p => [p.id, p]));
+    for (const t of r.tramos) { const f = fechaDia(t.dia); if (!f) continue; const m = new Map(L.candidatos(f, t.ini, t.fin, r.unidad).map(p => [p.id, p]));
       if (!res) { res = m; continue; } for (const [pid, p] of res) { const q = m.get(pid); if (!q) res.delete(pid); else if (L.ORDEN_G[q.grupo] > L.ORDEN_G[p.grupo]) res.set(pid, { ...p, grupo: q.grupo }); } }
     return [...(res || new Map()).values()].sort((x, y) => L.ORDEN_G[x.grupo] - L.ORDEN_G[y.grupo] || x.n - y.n || L.porApellido(x.nombre, y.nombre));
   };
@@ -606,7 +606,10 @@ function vCfg() {
         ${S.nube ? `<p class="muted sm">Cuenta: <b>${esc(e.email || '—')}</b> · Rol: <b>${esc(e.rol || '—')}</b><br>Cambios pendientes de subir: <b>${S.pendientes()}</b>${e.ultima ? ' · Última sincronización ' + new Date(e.ultima).toLocaleTimeString('es-CL') : ''}</p><div class="row"><button class="btn" data-a="sync">Sincronizar ahora</button><button class="btn" data-a="recargar-todo">Recargar todo desde la Hoja</button><button class="btn" data-a="salir">Cerrar sesión y borrar datos de este equipo</button></div>`
         : '<p class="muted sm">Para trabajar varios usuarios a la vez, sigue el README: crea la planilla, despliega el Apps Script y completa <code>config.js</code>.</p>'}</div>
       <div class="card"><h3>Roles</h3><p class="muted sm"><b>admin</b>: todo, incluida la configuración e importación. <b>editor</b>: eventos, ausencias, reemplazos y foco semanal. <b>lector</b>: solo consulta. Los permisos se administran en la hoja <code>usuarios</code> de la planilla maestra.</p>
-        ${adm() && !all('semanas').length ? `<button class="btn" data-a="gen-sem">Generar semanas lectivas ${CFG.ANIO || ''}</button>` : ''}</div></div>`;
+        ${adm() && !all('semanas').length ? `<button class="btn" data-a="gen-sem">Generar semanas lectivas ${CFG.ANIO || ''}</button>` : ''}</div>
+      ${adm() && S.nube ? `<div class="card" style="grid-column:1/-1"><h3>Ingresos a la plataforma</h3><p class="muted sm">Registra quién entró y cuándo (una fila por visita; se guardan los últimos 5.000). Solo la administración lo ve.</p>
+        <button class="btn" data-a="ver-accesos">${ui.acc === 'cargando' ? 'Cargando…' : ui.acc ? 'Actualizar' : 'Ver últimos ingresos'}</button>
+        ${Array.isArray(ui.acc) ? (ui.acc.length ? `<div class="tw" style="max-height:340px;overflow:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Fecha y hora</th><th>Persona</th><th>Cuenta</th><th>Rol</th><th>Entró por</th></tr></thead><tbody>${ui.acc.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[3] ? nc(r[3]) : '—')}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[4])}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted sm">Aún no hay ingresos registrados.</p>') : ui.acc === 'error' ? '<p class="muted sm">No se pudo cargar el registro.</p>' : ''}</div>` : ''}</div>`;
   }
   const E = ESQ[ui.cfg], q = L.norm(ui.q), sems = ui.cfg === 'semanas' ? Object.fromEntries(L.semanas().map(w => [w.id, w.num])) : null;
   let rows = all(ui.cfg).filter(r => !q || L.norm(E.cols.map(([k]) => r[k]).join(' ')).includes(q));
@@ -692,7 +695,7 @@ function previaAusencia() {
   const marcado = !!(box.querySelector('[name=nuevo_id]') || {}).checked;
   if (!fu) return box.innerHTML = `<div class="alert">${ic('user')}<div>Nombre libre (fuera de la nómina): se registrará sin cruce de horario.${adm() ? `<label class="chk nuevo-id"><input type="checkbox" name="nuevo_id" value="SI" ${marcado ? 'checked' : ''}><span>Agregar a la nómina con un ID nuevo</span></label>` : ''}</div></div>`;
   const aa = { func_id: fu.id, jornada: o.jornada, cobertura: '' }, af = L.tramos(aa, o.fecha);
-  box.innerHTML = af.length ? `<div class="alert pink">${ic('alert')}<div><b>Deja ${af.length} tramo${af.length > 1 ? 's' : ''} de clases sin docente el ${L.DIAS[L.dow(o.fecha)].toLowerCase()}:</b><div class="prevl">${af.map(t => `<span><b>${t.ini}–${t.fin}</b> ${esc(t.b.curso_id || t.b.detalle)} · ${L.candidatos(o.fecha, t.ini, t.fin, t.b.curso_id).filter(p => p.grupo !== 'OTRO').length} disp.</span>`).join('')}</div></div></div>` : `<div class="alert green">${ic('check')}<div>${esc(sinClasesTxt(aa, o.fecha))}</div></div>`;
+  box.innerHTML = af.length ? `<div class="alert pink">${ic('alert')}<div><b>Deja ${af.length} tramo${af.length > 1 ? 's' : ''} de clases sin docente el ${L.DIAS[L.dow(o.fecha)].toLowerCase()}:</b><div class="prevl">${af.map(t => `<span><b>${t.ini}–${t.fin}</b> ${esc(t.b.curso_id || t.b.detalle)} · ${L.candidatos(o.fecha, t.ini, t.fin, L.unidadBloque(t.b)).filter(p => p.grupo !== 'OTRO').length} disp.</span>`).join('')}</div></div></div>` : `<div class="alert green">${ic('check')}<div>${esc(sinClasesTxt(aa, o.fecha))}</div></div>`;
 }
 function mBloque(id, pre) {
   const b = get('bloques', id) || { tipo: 'CLASE', ...pre }, T = L.TIPOS[b.tipo] || {};
@@ -860,7 +863,7 @@ const A = {
   'ok-otro': () => { const f = $('[data-form=otro]'), o = leerForm(f), n = o.n; if (!n) return;
     if (avisoOcupacion(f, choquesClaves(get('ausencias', f.dataset.id), f.dataset.k, n))) return;
     const v = !funcPorNombre(n) && !L.esIdF(n) && o.nuevo_id === 'SI' && adm() ? crearFuncionario(n) : n; setCob(f.dataset.id, f.dataset.k, v); cerrarModal(); },
-  'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, b.curso_id);
+  'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, L.unidadBloque(b));
     modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(b.curso_id || b.detalle)} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes</p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
   parte: () => mParte(parteDiario(ui.fecha)),
   'parte-add-aus': () => {
@@ -878,6 +881,7 @@ const A = {
   'ver-curso': el => { ui.curso = el.dataset.id; ui.hTab = 'curso'; }, sabdia: el => ui.sabDia = +el.dataset.v, sabj: el => ui.sabJ = el.dataset.v, edif: el => ui.edificio = el.dataset.v, cfg: el => { ui.cfg = el.dataset.v; ui.q = ''; },
   exportar: () => exportarLibro().catch(e => toast(e.message, 'err')), sync: () => S.sincronizar(), 'recargar-todo': () => { S.recargarTodo(); toast('Descargando la Hoja completa…'); }, relogin: () => { $('#login').hidden = false; },
   salir: el => { if (!el.dataset.ok) { el.dataset.ok = 1; el.textContent = '¿Seguro? Toca de nuevo'; return; } S.cerrarSesion(true); },
+  'ver-accesos': async () => { ui.acc = 'cargando'; pedir(); ui.acc = (await S.cargarAccesos()) || 'error'; pedir(); },
   'gen-sem': () => { S.bulk('semanas', L.generarSemanas(CFG.ANIO || new Date().getFullYear())); toast('Semanas lectivas generadas', 'ok'); }
 };
 Object.assign(A, P.ACCIONES);

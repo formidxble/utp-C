@@ -43,6 +43,7 @@ function instalar() {
     for (var r = 1; r < vals.length; r++) { var v = vals[r][cr]; if (!v && vals[r][0]) hay = true; marcas.push([v || (vals[r][0] ? String(rev) : '')]); }
     if (hay) sh.getRange(2, cr + 1, marcas.length, 1).setNumberFormat('@').setValues(marcas);
   });
+  hoja_(ss, 'accesos', ACCESOS_COLS);
   var u = hoja_(ss, 'usuarios', ['email', 'rol', 'nombre', 'func_id']); // func_id: ficha de la nómina (rol docente)
   if (u.getLastRow() < 2) u.appendRow([Session.getEffectiveUser().getEmail().toLowerCase(), 'admin', 'Administrador/a']);
   p.setProperty('REV', String(rev));
@@ -87,8 +88,34 @@ function api(cuerpo) {
     if (!role) return JSON.stringify({ ok: false, code: 403, error: 'La cuenta ' + email + ' no está autorizada. Pide acceso a la Jefatura de UTP.' });
     var req = JSON.parse(cuerpo || '{}');
     if (!(req.ops || []).length) { try { respaldar_(false); } catch (e) { console.error('respaldo', e); } } // al abrir la app: copia si corresponde
-    return JSON.stringify(procesar_(req, { ok: true, email: email, role: role, func_id: us.func_id }));
+    var u = { ok: true, email: email, role: role, func_id: us.func_id }; registrarAcceso_(u, 'Apps Script');
+    return JSON.stringify(conAccesos_(procesar_(req, u), req, u));
   } catch (err) { console.error(err); return JSON.stringify({ ok: false, code: 500, error: 'Error interno del servidor.' }); }
+}
+
+// ---------- registro de accesos ----------
+// Cada vez que alguien entra a la plataforma (primera petición tras 30 minutos sin actividad) se agrega una fila a la pestaña `accesos`:
+// fecha y hora, cuenta, rol, ficha y por dónde entró. Solo la administración puede verlo desde Configuración. Nunca interrumpe la app.
+var ACCESO_VENTANA_S = 1800, ACCESOS_MAX = 5000, ACCESOS_COLS = ['fecha_hora', 'email', 'rol', 'func_id', 'via'];
+function registrarAcceso_(u, via) {
+  try {
+    var cache = CacheService.getScriptCache(), k = 'acc_' + u.email;
+    if (cache.get(k)) return; // sigue en la misma visita
+    cache.put(k, '1', ACCESO_VENTANA_S);
+    var sh = hoja_(SpreadsheetApp.getActiveSpreadsheet(), 'accesos', ACCESOS_COLS);
+    sh.appendRow([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'), u.email, u.role, u.func_id || '', via]);
+    if (sh.getLastRow() > ACCESOS_MAX + 500) sh.deleteRows(2, sh.getLastRow() - ACCESOS_MAX - 1); // conserva los últimos ACCESOS_MAX
+  } catch (e) { console.error('acceso', e); }
+}
+/** Si un administrador lo pide (`accesos: true`), agrega a la respuesta los últimos 300 ingresos (más recientes primero). */
+function conAccesos_(res, req, u) {
+  if (!req.accesos || u.role !== 'admin' || !res || !res.ok) return res;
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('accesos'), n = sh ? sh.getLastRow() - 1 : 0, out = [];
+    if (n > 0) { var v = sh.getRange(Math.max(2, sh.getLastRow() - 299), 1, Math.min(n, 300), ACCESOS_COLS.length).getDisplayValues(); for (var i = v.length - 1; i >= 0; i--) out.push(v[i]); }
+    res.accesos = out;
+  } catch (e) { res.accesos = []; }
+  return res;
 }
 
 // ---------- respaldo automático ----------
@@ -126,7 +153,8 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents || '{}');
     var u = autenticar_(req.token);
     if (!u.ok) return json_(u);
-    return json_(procesar_(req, u));
+    registrarAcceso_(u, 'GitHub Pages');
+    return json_(conAccesos_(procesar_(req, u), req, u));
   } catch (err) {
     console.error(err);
     return json_({ ok: false, code: 500, error: 'Error interno del servidor.' });
