@@ -231,6 +231,35 @@ export function equipoCurso(c) {
 export const electivoDe = b => { const m = /electivo\s*(\d)\s*·\s*(.+?)\s*$/i.exec(String(b.detalle || '')); return m ? 'E' + m[1] + '·' + m[2].trim() : ''; };
 /** Unidad que se cubre: el curso o, en un electivo, el electivo. */
 export const unidadBloque = b => b.curso_id || electivoDe(b);
+/** Marcador de electivo en la grilla de un curso (sin docente: «Electivo 3»): el curso se desarma a esa hora. */
+export const esMarcaElectivo = b => b.tipo === 'CLASE' && !b.func_id && /^\s*electivo\s*\d\s*$/i.test(String(b.detalle || ''));
+/** Electivos que se dictan en ese tramo: [{ unidad, num, nombre, docentes: [func_id], pie: [func_id] }] */
+export function electivosEn(dia, ini, fin) {
+  const A = tmin(ini), B = tmin(fin), m = new Map();
+  for (const b of all('bloques')) {
+    if (+b.dia !== +dia || tmin(b.ini) >= B || tmin(b.fin) <= A || !b.func_id) continue;
+    const u = electivoDe(b); if (!u) continue;
+    const r = m.get(u) || { unidad: u, num: +u.slice(1, 2), nombre: u.split('·')[1], docentes: [], pie: [] };
+    const l = b.tipo === 'CLASE' ? r.docentes : (b.tipo === 'CODOC' || b.tipo === 'AULAREC') ? r.pie : null;
+    if (l && !l.includes(b.func_id)) l.push(b.func_id); m.set(u, r);
+  }
+  return [...m.values()].sort((x, y) => x.num - y.num || String(x.nombre).localeCompare(String(y.nombre), 'es'));
+}
+/** Qué tiene cada curso del ciclo en ese tramo: [{ curso, clases: [{ materia, docentes: [func_id], pie: [func_id], electivo }] }] */
+export function cicloEn(ciclo, dia, ini, fin) {
+  const A = tmin(ini), B = tmin(fin);
+  return all('cursos').filter(c => c.ciclo === ciclo).sort((a, b) => a.orden - b.orden).map(c => {
+    const bs = all('bloques').filter(b => b.curso_id === c.id && +b.dia === +dia && tmin(b.ini) < B && tmin(b.fin) > A), clases = [];
+    for (const b of bs.filter(b => b.tipo === 'CLASE')) {
+      if (esMarcaElectivo(b)) { if (!clases.some(x => x.electivo)) clases.push({ materia: String(b.detalle).trim(), docentes: [], pie: [], electivo: 1 }); continue; }
+      const ya = clases.find(x => x.b && x.b.detalle === b.detalle); if (ya) { if (b.func_id && !ya.docentes.includes(b.func_id)) ya.docentes.push(b.func_id); continue; }
+      clases.push({ b, materia: b.detalle, docentes: b.func_id ? [b.func_id] : [], pie: [] });
+    }
+    const pie = []; for (const b of bs) if (b.tipo === 'CODOC' && b.func_id && !pie.includes(b.func_id)) pie.push(b.func_id);
+    if (clases.length) clases[0].pie = pie; else if (pie.length) clases.push({ materia: '', docentes: [], pie });
+    return { curso: c.id, clases };
+  });
+}
 const esUnidadElectivo = u => /^E\d·/.test(u || '');
 /** ¿Quién puede cubrir el tramo ini–fin del curso? Presentes, sin otra cobertura en ese tramo, clasificados por prioridad. */
 export function candidatos(fecha, ini, fin, curso) {

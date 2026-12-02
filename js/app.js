@@ -27,6 +27,16 @@ function crearFuncionario(nombre) {
   return id;
 }
 const fn = id => (get('funcionarios', id) || {}).nombre || (id ? '' : 'Por asignar');
+/** Ventana «qué hay en este bloque»: las clases de todos los cursos del ciclo en ese tramo, con quién están (PIE incluido). */
+function mCiclo(u, dia, ini, fin) {
+  const c0 = get('cursos', u), ciclo = c0 ? c0.ciclo : 'Enseñanza Media', ns = ids => ids.map(x => esc(nc(x))).join(', ');
+  const filas = L.cicloEn(ciclo, dia, ini, fin).map(r => {
+    const cu = r.clases.map(x => x.electivo ? `<b>${esc(x.materia)}</b> <small>(el curso se desarma: ver abajo)</small>` : `<b>${esc(x.materia ? materia({ detalle: x.materia }) : '—')}</b>${x.docentes.length ? ' · ' + ns(x.docentes) : ' · <small>sin docente</small>'}${x.pie.length ? `<small>PIE: ${ns(x.pie)}</small>` : ''}`).join('<br>');
+    return `<tr class="${r.curso === u ? 'sel-r' : ''}"><th>${esc(r.curso)}</th><td>${cu || '<span class="muted">sin clases</span>'}</td></tr>`;
+  }).join('');
+  const el = L.electivosEn(dia, ini, fin), tabEl = el.length ? `<h4>Electivos a esta hora</h4><table class="tbl"><thead><tr><th>Electivo</th><th>Docente</th><th>PIE que acompaña</th></tr></thead><tbody>${el.map(e => `<tr><td><b>E${e.num}</b> · ${esc(e.nombre)}</td><td>${ns(e.docentes) || '—'}</td><td>${ns(e.pie) || '—'}</td></tr>`).join('')}</tbody></table>` : '';
+  modal(`${ciclo} · ${L.DIAS[+dia]} ${ini}–${fin}`, `<p class="muted sm">Qué clases tiene cada curso del ciclo en este bloque y con quién están.</p><div class="tw"><table class="tbl ciclo"><tbody>${filas}</tbody></table></div>${tabEl}`, '', 'wide');
+}
 /** Qué se cubre: el curso o, en un electivo, «Electivo 1 · Física» (los cursos se desarman a esa hora). */
 const unidadTxt = b => b.curso_id || (L.electivoDe(b) ? String(b.detalle).replace(/^.*?(electivo\s*\d)/i, (m, x) => x[0].toUpperCase() + x.slice(1).toLowerCase()).trim() : b.detalle) || '—';
 const materia = b => { const d = String(b.detalle || ''); const p = d.split('·'); return (p.length > 1 ? p[p.length - 1] : d.replace(/^\s*\d\s*[º°]\s*(medio|b[aá]sico)\s*[a-d]\b/i, '')).trim() || d; };
@@ -81,7 +91,7 @@ function sinClasesTxt(a, fecha) {
 function tarjetaAusencia(a, fecha) {
   const af = L.tramos(a, fecha), jor = L.textoTramo(a.jornada) ? ' · ' + L.textoTramo(a.jornada) : '';
   return `<div class="aus"><div class="aus-h" data-a="edit-aus" data-id="${a.id}"><span class="avatar pink">${ic('user')}</span><div><b>${esc(nc(nomAus(a)))}</b><small>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}${jor}${a.hasta && a.hasta !== a.fecha ? ` · hasta ${L.fechaCorta(a.hasta)}` : ''}${a.nota ? ' · ' + esc(a.nota) : ''}</small></div></div>
-    ${af.length ? LEYENDA_COB + af.map(t => `<div class="afe ${t.cubre ? 'ok' : ''}"><div class="afe-i"><span class="blk">${t.codigo}</span><div><b>${esc(unidadTxt(t.b))}</b>${t.b.curso_id ? ' · ' + esc(materia(t.b)) : ''}<small>${t.ini}–${t.fin} · ${esc(L.nombreEspacio(t.b.sala_id) || 'Sala por definir')}</small></div></div>${chipsCobertura(a, t, fecha)}</div>`).join('')
+    ${af.length ? LEYENDA_COB + af.map(t => `<div class="afe ${t.cubre ? 'ok' : ''}"><div class="afe-i"><span class="blk">${t.codigo}</span><div><b>${esc(unidadTxt(t.b))}</b>${t.b.curso_id ? ' · ' + esc(materia(t.b)) : ''}<small>${t.ini}–${t.fin} · ${esc(L.nombreEspacio(t.b.sala_id) || 'Sala por definir')} · <button type="button" class="lnk" data-a="ver-ciclo" data-dia="${L.dow(fecha)}" data-ini="${t.ini}" data-fin="${t.fin}" data-u="${esc(L.unidadBloque(t.b))}">ver el ciclo</button></small></div></div>${chipsCobertura(a, t, fecha)}</div>`).join('')
       : `<p class="muted sm pad">${a.func_id ? sinClasesTxt(a, fecha) : 'Persona externa a la nómina: sin horario registrado.'}</p>`}</div>`;
 }
 function vHoy() {
@@ -453,7 +463,7 @@ function mReemplazos(id, nuevo) {
     const c0 = candCurso(r), prim = c0.filter(p => p.grupo === 'PIE_CURSO' || p.grupo === 'PIE_AR' || p.grupo === 'CONV'), doc = c0.filter(p => p.grupo === 'DOC').sort((x, y) => (y.ensena ? 1 : 0) - (x.ensena ? 1 : 0)), vis = prim.concat(doc.slice(0, 3)), resto = c0.filter(p => !vis.includes(p));
     return vis.map(p => chipS(r, p)).join('') + (resto.length ? `<button type="button" class="chip sm g-rojo otros" data-a="rp-mas" data-k="${esc(r.clave)}">Otros (${resto.length})</button><div class="chips rp-mas" data-k="${esc(r.clave)}" hidden>${resto.map(p => chipS(r, p)).join('')}</div>` : '')
       + (!c0.length ? '<span class="muted sm">Nadie libre en todas sus horas · </span>' : '') + `<button type="button" class="chip sm dark" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(L.INSPECTORIA)}">Inspectoría + Guía</button>`; };
-  const filas = cs.map(r => `<tr><td><b>${esc(r.curso || unidadTxt(r.bloques[0]))}</b>${r.curso ? `<small>${esc(materia(r.bloques[0]))}</small>` : ''}</td><td class="sm">${r.tramos.map(t => `${DIA3(t.dia)} ${t.ini}–${t.fin}`).join('<br>')}</td>
+  const filas = cs.map(r => `<tr><td><b>${esc(r.curso || unidadTxt(r.bloques[0]))}</b>${r.curso ? `<small>${esc(materia(r.bloques[0]))}</small>` : ''}</td><td class="sm">${r.tramos.map(t => `<button type="button" class="lnk" data-a="ver-ciclo" data-dia="${t.dia}" data-ini="${t.ini}" data-fin="${t.fin}" data-u="${esc(r.unidad)}">${DIA3(t.dia)} ${t.ini}–${t.fin}</button>`).join('<br>')}</td>
     <td><input class="rp" data-k="${esc(r.clave)}" list="dl-func" value="${esc(nc(val(r.clave)))}" placeholder="Nombre del reemplazo" ${ed() ? '' : 'disabled'}><div class="chips rp-chips">${sug(r)}${ed() ? `<button type="button" class="chip sm g-gris" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(L.NO_REQUIERE)}">No requiere</button>` : ''}</div></td></tr>`).join('');
   const dato = (k, v) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`;
   modal(`${a.tipo === 'LICENCIA' ? 'Licencia médica' : L.AUS_TIPOS[a.tipo] || 'Ausencia'} · ${nc(nomAus(a))}`,
@@ -509,9 +519,9 @@ function grillaHor(blocks, rows, modo, pref) {
       const bs = (m[r.c + '|' + d] || []).sort((a, b) => (a.tipo === 'CLASE' ? 0 : 1) - (b.tipo === 'CLASE' ? 0 : 1)), f = L.addDias(l, d - 1), key = `${pref}:${r.c}:${d}`;
       g += `<div class="hg-cell" data-drop="${key}" ${adm() ? `data-a="nuevo-blq" data-d="${d}" data-c="${r.c}"` : ''}>${bs.map((b, i) => {
         const T = L.TIPOS[b.tipo] || L.TIPOS.GESTION, au = b.tipo === 'CLASE' && ausenteEn(f, b), cu = au && L.cob(au)[f + '|' + b.id];
-        const t = modo === 'curso' ? (b.tipo === 'CLASE' ? `<b>${esc(materia(b))}</b><small>${esc(L.nombreCorto(fn(b.func_id)))}</small>` : `PIE · ${esc(L.nombreCorto(fn(b.func_id)))}`)
+        const t = modo === 'curso' ? (b.tipo === 'CLASE' ? `<b>${esc(materia(b))}</b><small>${L.esMarcaElectivo(b) ? 'ver electivos' : esc(L.nombreCorto(fn(b.func_id)))}</small>` : `PIE · ${esc(L.nombreCorto(fn(b.func_id)))}`)
           : `<b>${esc(b.curso_id || T.n)}</b><small>${esc(b.curso_id ? materia(b) : b.detalle || '')}</small>`;
-        return `<div class="hb ${T.k} ${b.tipo !== 'CLASE' && modo === 'curso' ? 'mini' : ''} ${au ? 'aus' : ''}" ${adm() && i === 0 ? `data-drag="${key}"` : ''} data-a="edit-blq" data-id="${b.id}" title="${esc(T.n)} · ${rango(b)}">${t}${au ? `<em>${cu ? '↪ ' + esc(L.nombreCorto(cu)) : 'Ausente · sin cubrir'}</em>` : ''}</div>`;
+        return `<div class="hb ${T.k} ${b.tipo !== 'CLASE' && modo === 'curso' ? 'mini' : ''} ${au ? 'aus' : ''}" ${adm() && i === 0 ? `data-drag="${key}"` : ''} ${L.esMarcaElectivo(b) ? `data-a="ver-ciclo" data-dia="${d}" data-ini="${b.ini}" data-fin="${b.fin}" data-u="${esc(b.curso_id)}"` : `data-a="edit-blq" data-id="${b.id}"`} title="${esc(T.n)} · ${rango(b)}">${t}${au ? `<em>${cu ? '↪ ' + esc(L.nombreCorto(cu)) : 'Ausente · sin cubrir'}</em>` : ''}</div>`;
       }).join('')}</div>`;
     }
   }
@@ -536,7 +546,7 @@ function vHor() {
     for (const c of cursosOrd()) {
       if (c.ciclo !== ciclo) { ciclo = c.ciclo; t += `<tr class="grp"><td colspan="${rows.length + 1}">${esc(ciclo)}</td></tr>`; }
       const ea = evs.filter(e => L.eventoAfectaCurso(e, c));
-      t += `<tr><th data-a="ver-curso" data-id="${esc(c.id)}">${esc(c.id)}${ea.length ? `<i class="tag amber" title="${esc(ea.map(e => e.titulo).join(' · '))}">${ea.length} act.</i>` : ''}</th>${rows.map(r => { const bs = por[c.id + '|' + r.c] || []; if (!bs.length) return '<td class="vac">·</td>'; const b = bs[0], au = ausenteEn(f, b), cu = au && L.cob(au)[f + '|' + b.id]; return `<td class="${au ? (cu ? 'cub' : 'desc') : ''}" data-a="edit-blq" data-id="${b.id}"><b>${esc(materia(b))}</b><small>${au ? (cu ? '↪ ' + esc(L.nombreCorto(cu)) : 'SIN DOCENTE') : esc(L.nombreCorto(fn(b.func_id)))}</small></td>`; }).join('')}</tr>`;
+      t += `<tr><th data-a="ver-curso" data-id="${esc(c.id)}">${esc(c.id)}${ea.length ? `<i class="tag amber" title="${esc(ea.map(e => e.titulo).join(' · '))}">${ea.length} act.</i>` : ''}</th>${rows.map(r => { const bs = por[c.id + '|' + r.c] || []; if (!bs.length) return '<td class="vac">·</td>'; const b = bs[0], au = ausenteEn(f, b), cu = au && L.cob(au)[f + '|' + b.id]; return `<td class="${au ? (cu ? 'cub' : 'desc') : ''}" ${L.esMarcaElectivo(b) ? `data-a="ver-ciclo" data-dia="${d}" data-ini="${b.ini}" data-fin="${b.fin}" data-u="${esc(c.id)}"` : `data-a="edit-blq" data-id="${b.id}"`}><b>${esc(materia(b))}</b><small>${au ? (cu ? '↪ ' + esc(L.nombreCorto(cu)) : 'SIN DOCENTE') : L.esMarcaElectivo(b) ? 'ver electivos' : esc(L.nombreCorto(fn(b.func_id)))}</small></td>`; }).join('')}</tr>`;
     }
     return hd + tabs + `<div class="pills scroll">${[1, 2, 3, 4, 5].map(x => `<button class="pill sm ${x === d ? 'on' : ''}" data-a="sabdia" data-v="${x}">${L.DIAS[x]} ${L.fechaCorta(L.addDias(l, x - 1)).slice(0, 2)}</button>`).join('')}<span class="sep"></span><button class="pill sm ${ui.sabJ === 'M' ? 'on' : ''}" data-a="sabj" data-v="M">Mañana</button><button class="pill sm ${ui.sabJ === 'T' ? 'on' : ''}" data-a="sabj" data-v="T">Tarde</button></div><div class="card nopad scrollx">${t}</tbody></table></div>`;
   }
@@ -865,8 +875,9 @@ const A = {
   'ok-otro': () => { const f = $('[data-form=otro]'), o = leerForm(f), n = o.n; if (!n) return;
     if (avisoOcupacion(f, choquesClaves(get('ausencias', f.dataset.id), f.dataset.k, n))) return;
     const v = !funcPorNombre(n) && !L.esIdF(n) && o.nuevo_id === 'SI' && adm() ? crearFuncionario(n) : n; setCob(f.dataset.id, f.dataset.k, v); cerrarModal(); },
+  'ver-ciclo': el => mCiclo(el.dataset.u, el.dataset.dia, el.dataset.ini, el.dataset.fin),
   'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, L.unidadBloque(b));
-    modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(unidadTxt(b))} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes</p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
+    modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(unidadTxt(b))} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes · <button type="button" class="lnk" data-a="ver-ciclo" data-dia="${L.dow(f)}" data-ini="${ini}" data-fin="${fin}" data-u="${esc(L.unidadBloque(b))}">ver el ciclo</button></p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
   parte: () => mParte(parteDiario(ui.fecha)),
   'parte-add-aus': () => {
     const box = $('[data-form=aus-rapida]'), o = leerForm(box); if (!o.nombre) { $('#f_nombre').focus(); return toast('Escribe el nombre de quien falta', 'err'); }
