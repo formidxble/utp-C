@@ -394,3 +394,4 @@ h4.cob-g.g-celeste { color: #0b5d75; }
 @media (max-width: 760px) { .dc-sem { grid-template-columns: 1fr; } .pe-b { width: 110px; } .md-it > b { min-width: 78px; } }
 .tbl.ciclo th { text-align: left; white-space: nowrap; padding: 6px 10px 6px 0; vertical-align: top; } .tbl.ciclo td { padding: 6px 0; } .tbl.ciclo small { display: block; color: var(--mut); }
 .tbl.ciclo tr.sel-r th, .tbl.ciclo tr.sel-r td { background: var(--soft); font-weight: 600; }
+.nota-cob { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; width: 100%; }

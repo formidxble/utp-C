@@ -10,6 +10,12 @@ const { chromium } = require('playwright'); const assert = require('assert');
   let t = await p.textContent('.modal'); console.log(t.replace(/\s+/g, ' ').slice(0, 700));
   assert(/Enseñanza Media/.test(t) && /3° MEDIO A/.test(t) && /Electivos a esta hora/.test(t) && /Física/.test(t) && /Romina Rodríguez/.test(t), 'ventana del ciclo con electivos, docentes y PIE');
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+  // notita del reemplazo
+  await p.click('[data-a=nota-cob]'); await p.fill('#f_nota_cob', 'Deja guía en UTP'); await p.click('[data-a=guardar-nota-cob]'); await p.waitForTimeout(300);
+  assert(/Deja guía en UTP/.test(await p.textContent('#view')), 'la nota se ve en Hoy');
+  const aus = await p.evaluate(async () => { const S = await import('/js/store.js'); return S.get('ausencias', 'T1').cobertura; }); assert(/"n\|/.test(aus), 'la nota queda en la cobertura: ' + aus);
+  await p.click('[data-a=nota-cob]'); await p.fill('#f_nota_cob', ''); await p.click('[data-a=guardar-nota-cob]'); await p.waitForTimeout(300);
+  assert(!/Deja guía/.test(await p.textContent('#view')), 'vaciar la nota la elimina'); console.log('✓ notita en reemplazos');
   await p.goto(U + '/#horarios'); await p.waitForTimeout(300); await p.evaluate(async () => { const S = await import('/js/app.js').catch(() => null); });
   const hay = await p.evaluate(() => /ver electivos/.test(document.body.textContent)); console.log('marcas de electivo visibles en la vista actual:', hay);
   assert.equal(errs.length, 0, errs.join('|')); console.log('✓ ventana del ciclo'); await b.close();

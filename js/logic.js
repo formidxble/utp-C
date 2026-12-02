@@ -138,7 +138,8 @@ export function tramos(a, fecha) {
     if (t && t.fin === x.b.ini && (t.b.curso_id || '') === (x.b.curso_id || '') && t.b.detalle === x.b.detalle) { t.fin = x.b.fin; t.xs.push(x); t.cod2 = x.cod; continue; }
     out.push({ b: x.b, ini: x.b.ini, fin: x.b.fin, xs: [x], cod: x.cod, cod2: '' });
   }
-  for (const t of out) { const cs = [...new Set(t.xs.map(x => x.cubre))]; t.keys = t.xs.map(x => x.key).join(','); t.cubre = cs.length === 1 ? cs[0] : ''; t.parcial = cs.length > 1; t.codigo = t.cod + (t.cod2 ? '–' + t.cod2 : ''); }
+  const cb = cob(a);
+  for (const t of out) { t.nota = cb['n|' + t.xs[0].key] || ''; const cs = [...new Set(t.xs.map(x => x.cubre))]; t.keys = t.xs.map(x => x.key).join(','); t.cubre = cs.length === 1 ? cs[0] : ''; t.parcial = cs.length > 1; t.codigo = t.cod + (t.cod2 ? '–' + t.cod2 : ''); }
   return out;
 }
 // ---------- espacios: ocupación y reservas ----------

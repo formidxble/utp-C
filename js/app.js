@@ -72,6 +72,11 @@ function donut(p, c1) { const r = 52, C = 2 * Math.PI * r; return `<svg viewBox=
 const marcas = p => `${p.ensena ? '<span class="dot-ens" title="Le hace clases a este curso"></span>' : ''}${p.liberado ? '<small class="lib">curso sin clases</small>' : ''}`;
 const chipCand = (p, a, k, largo) => `<button class="chip ${L.GRUPOS[p.grupo].k}" data-a="cubrir" data-id="${a.id}" data-k="${k}" data-n="${esc(p.nombre)}" title="${esc(L.GRUPOS[p.grupo].d)}${p.ensena ? ' · le hace clases a este curso' : ''} · ${p.n} reemplazo${p.n === 1 ? '' : 's'} este mes">${marcas(p)}${esc(nc(p.nombre))}${largo ? `<small>${esc(L.GRUPOS[p.grupo].n)}</small>` : ''}<i>${p.n}</i></button>`;
 const LEYENDA_COB = `<div class="cob-ley"><span class="g-verde">PIE en el curso</span><span class="g-amarillo">PIE en aula de recursos</span><span class="g-celeste">Equipo de convivencia</span><span class="g-rojo">Docente disponible</span><span class="ley-ens"><span class="dot-ens"></span>Le hace clases al curso</span></div>`;
+/** Notita de un reemplazo (ej.: «deja guía en UTP»): visible para todos, editable por quien puede editar. Se guarda en la cobertura como «n|<primer bloque>». */
+function notaCob(a, t) {
+  const k = t.keys.split(',')[0];
+  return t.nota || ed() ? `<div class="nota-cob">${t.nota ? `<span class="tag amber">${ic('edit')} ${esc(t.nota)}</span>` : ''}${ed() ? `<button type="button" class="lnk" data-a="nota-cob" data-id="${a.id}" data-nk="${esc(k)}">${t.nota ? 'Editar nota' : '+ Nota'}</button>` : ''}</div>` : '';
+}
 function chipsCobertura(a, t, fecha) {
   if (t.cubre) return `<div class="cubre"><span class="tag ${t.cubre === L.NO_REQUIERE ? 'gray' : 'green'}">${ic('check')} ${esc(t.cubre === L.NO_REQUIERE ? 'No requiere reemplazo' : nc(t.cubre))}</span>${ed() ? `<button class="ibtn sm" data-a="descubrir" data-id="${a.id}" data-k="${t.keys}" aria-label="Quitar reemplazo">${ic('x')}</button>` : ''}</div>`;
   if (!ed()) return `<span class="tag pink">${t.parcial ? 'Cubierto en parte' : 'Sin cubrir'}</span>`;
@@ -91,7 +96,7 @@ function sinClasesTxt(a, fecha) {
 function tarjetaAusencia(a, fecha) {
   const af = L.tramos(a, fecha), jor = L.textoTramo(a.jornada) ? ' · ' + L.textoTramo(a.jornada) : '';
   return `<div class="aus"><div class="aus-h" data-a="edit-aus" data-id="${a.id}"><span class="avatar pink">${ic('user')}</span><div><b>${esc(nc(nomAus(a)))}</b><small>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}${jor}${a.hasta && a.hasta !== a.fecha ? ` · hasta ${L.fechaCorta(a.hasta)}` : ''}${a.nota ? ' · ' + esc(a.nota) : ''}</small></div></div>
-    ${af.length ? LEYENDA_COB + af.map(t => `<div class="afe ${t.cubre ? 'ok' : ''}"><div class="afe-i"><span class="blk">${t.codigo}</span><div><b>${esc(unidadTxt(t.b))}</b>${t.b.curso_id ? ' · ' + esc(materia(t.b)) : ''}<small>${t.ini}–${t.fin} · ${esc(L.nombreEspacio(t.b.sala_id) || 'Sala por definir')} · <button type="button" class="lnk" data-a="ver-ciclo" data-dia="${L.dow(fecha)}" data-ini="${t.ini}" data-fin="${t.fin}" data-u="${esc(L.unidadBloque(t.b))}">ver el ciclo</button></small></div></div>${chipsCobertura(a, t, fecha)}</div>`).join('')
+    ${af.length ? LEYENDA_COB + af.map(t => `<div class="afe ${t.cubre ? 'ok' : ''}"><div class="afe-i"><span class="blk">${t.codigo}</span><div><b>${esc(unidadTxt(t.b))}</b>${t.b.curso_id ? ' · ' + esc(materia(t.b)) : ''}<small>${t.ini}–${t.fin} · ${esc(L.nombreEspacio(t.b.sala_id) || 'Sala por definir')} · <button type="button" class="lnk" data-a="ver-ciclo" data-dia="${L.dow(fecha)}" data-ini="${t.ini}" data-fin="${t.fin}" data-u="${esc(L.unidadBloque(t.b))}">ver el ciclo</button></small></div></div>${chipsCobertura(a, t, fecha)}${notaCob(a, t)}</div>`).join('')
       : `<p class="muted sm pad">${a.func_id ? sinClasesTxt(a, fecha) : 'Persona externa a la nómina: sin horario registrado.'}</p>`}</div>`;
 }
 function vHoy() {
@@ -161,7 +166,7 @@ function parteDatos(f) {
       if (L.modoReemp(a) === 'contratado') rem = [{ t: nombreParte(L.cob(a)['*|*']) + ' (reemplazo contratado)' }];
       else if (!tr.length) rem = [{ t: a.func_id ? 'Sin clases que cubrir' : 'Sin reemplazo', mut: 1 }];
       else if (tr.length > 1 && nombres.length === 1 && nombres[0]) rem = [{ t: nombreParte(nombres[0]) }];
-      else rem = tr.map(x => ({ t: `${x.ini}–${x.fin} (${x.b.curso_id ? cursoCorto(x.b.curso_id) : unidadTxt(x.b)}) `, fin: x.cubre ? nombreParte(x.cubre) : x.parcial ? 'EN PARTE' : 'POR DEFINIR', mal: !x.cubre }));
+      else rem = tr.map(x => ({ t: `${x.ini}–${x.fin} (${x.b.curso_id ? cursoCorto(x.b.curso_id) : unidadTxt(x.b)}) `, fin: (x.cubre ? nombreParte(x.cubre) : x.parcial ? 'EN PARTE' : 'POR DEFINIR') + (x.nota ? ' · ' + x.nota : ''), mal: !x.cubre }));
       filas.push([{ t: nombreParte(nomAus(a)), sub: sub ? [sub] : [] }, rem]);
     }
     if (filas.length) grupos.push({ t, filas });
@@ -439,7 +444,7 @@ function resumenReemp(a) {
   const c = L.cob(a), r = c['*|*'] ? [nc(c['*|*'])] : [];
   if (c['*|modo'] === 'sin-reemplazo') return 'No requiere reemplazo'; if (c['*|modo'] === 'contratado') return 'Contratado: ' + nc(c['*|*']);
   for (const k of Object.keys(c)) if (k.startsWith('*|') && k !== '*|*' && k !== '*|modo') r.push(`${cursoCorto(k.slice(2))}: ${c[k] ? nc(c[k]) : 'sin reemplazo'}`);
-  const d = Object.keys(c).filter(k => !k.startsWith('*|') && c[k]).length;
+  const d = Object.keys(c).filter(k => !k.startsWith('*|') && !k.startsWith('n|') && c[k]).length;
   return r.concat(d ? [`${d} bloque${d > 1 ? 's' : ''} asignado${d > 1 ? 's' : ''} por día`] : []).join(' · ');
 }
 const DIA3 = d => L.DIAS[d].slice(0, 3);
@@ -875,6 +880,14 @@ const A = {
   'ok-otro': () => { const f = $('[data-form=otro]'), o = leerForm(f), n = o.n; if (!n) return;
     if (avisoOcupacion(f, choquesClaves(get('ausencias', f.dataset.id), f.dataset.k, n))) return;
     const v = !funcPorNombre(n) && !L.esIdF(n) && o.nuevo_id === 'SI' && adm() ? crearFuncionario(n) : n; setCob(f.dataset.id, f.dataset.k, v); cerrarModal(); },
+  'nota-cob': el => {
+    const a = get('ausencias', el.dataset.id); if (!a || !ed()) return; const k = el.dataset.nk, actual = L.cob(a)['n|' + k] || '';
+    modal('Nota del reemplazo', `<p class="muted sm">Una línea que verán quienes revisen este reemplazo (y quien reemplaza, en su vista). Ej.: «deja guía en UTP», «llevar notebook».</p><div class="fld"><label>Nota</label><input id="f_nota_cob" maxlength="140" value="${esc(actual)}" autocomplete="off"></div>`,
+      `<button class="btn" data-a="cerrar">Cancelar</button><button class="btn dark" data-a="guardar-nota-cob" data-id="${a.id}" data-nk="${esc(k)}">Guardar</button>`); setTimeout(() => { const i = $('#f_nota_cob'); if (i) i.focus(); }, 50); },
+  'guardar-nota-cob': el => {
+    const a = get('ausencias', el.dataset.id); if (!a) return; const c = L.cob(a), v = $('#f_nota_cob').value.trim().slice(0, 140);
+    if (v) c['n|' + el.dataset.nk] = v; else delete c['n|' + el.dataset.nk];
+    put('ausencias', { ...a, cobertura: JSON.stringify(c) }); cerrarModal(); toast(v ? 'Nota guardada' : 'Nota eliminada', 'ok'); },
   'ver-ciclo': el => mCiclo(el.dataset.u, el.dataset.dia, el.dataset.ini, el.dataset.fin),
   'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, L.unidadBloque(b));
     modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(unidadTxt(b))} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes · <button type="button" class="lnk" data-a="ver-ciclo" data-dia="${L.dow(f)}" data-ini="${ini}" data-fin="${fin}" data-u="${esc(L.unidadBloque(b))}">ver el ciclo</button></p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
