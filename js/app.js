@@ -19,7 +19,7 @@ function listaFunc() { const fs = funcOrd(), n = {}; for (const f of fs) { const
 const nc = n => L.nombreCorto(n); // nombre para mostrar (acepta ID "F80" o texto): primer nombre y primer apellido
 const nomAus = a => L.persona(a.func_id) && get('funcionarios', a.func_id) ? get('funcionarios', a.func_id).nombre : a.nombre; // nombre de la nómina si la ausencia tiene ID
 const jefaturaDe = f => (all('cursos').find(c => c.profesor_jefe_id === f.id) || {}).id || f.jefatura || ''; // fuente única: Cursos
-const equipoPie = c => c.equipo_pie_ids ? c.equipo_pie_ids.split(',').map(x => nc(x.trim())).join(', ') : (c.equipo_pie || '');
+const equipoPie = c => { const ids = L.equipoCurso(c); return ids.length ? ids.map(nc).join(', ') : (c.equipo_pie || ''); };
 /** Crea una ficha nueva en la nómina (solo administración) y devuelve su ID. */
 function crearFuncionario(nombre) {
   const n = Math.max(0, ...all('funcionarios').map(f => +(/^F(\d+)$/.exec(f.id) || [0, 0])[1])) + 1, id = 'F' + n;

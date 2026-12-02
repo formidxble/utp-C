@@ -218,6 +218,15 @@ export const GRUPOS = {
 };
 export const ORDEN_G = { PIE_CURSO: 0, PIE_AR: 1, CONV: 2, DOC: 3, OTRO: 4 };
 const esPIE = f => /pie/i.test(f.estamento || '') || /pie/i.test(f.departamento || '');
+/** Equipo PIE de un curso: lo anotado en Cursos más quienes tienen en su horario (CODOC o aula de recursos) a ese curso.
+ * Así nadie queda fuera de la ficha por no estar anotado a mano (p. ej. profesoras que acompañan electivos). */
+export function equipoCurso(c) {
+  const ids = [], add = x => { const q = idPersona(x); if (q && !ids.includes(q)) ids.push(q); };
+  String(c.equipo_pie_ids || '').split(',').forEach(x => x.trim() && add(x.trim()));
+  for (const b of all('bloques')) if (b.curso_id === c.id && (b.tipo === 'CODOC' || b.tipo === 'AULAREC') && b.func_id) { const f = get('funcionarios', b.func_id); if (f && esPIE(f)) add(b.func_id); }
+  return ids;
+}
+const esMedio = id => /^[34]\s*°\s*medio/i.test(String(id || ''));
 /** ¿Quién puede cubrir el tramo ini–fin del curso? Presentes, sin otra cobertura en ese tramo, clasificados por prioridad. */
 export function candidatos(fecha, ini, fin, curso) {
   const d = dow(fecha), A = tmin(ini), B = tmin(fin), aus = ausenciasDe(fecha), cnt = conteoMes(fecha), dur = B - A;
@@ -226,8 +235,11 @@ export function candidatos(fecha, ini, fin, curso) {
   // ocupados a esa hora: reemplazos ya asignados (en cualquier curso), actividades permanentes, reservas y eventos con responsable
   for (const u of usosDe(fecha, A, B)) ocupados.add(u.id);
   const por = {}, enCurso = new Set(), ensena = new Set(), liberado = new Set();
+  // 3° y 4° medio: en un electivo se mezclan los cursos, así que el PIE que acompaña el electivo está anotado en otro curso del nivel
+  const elec = esMedio(curso) && all('bloques').some(b => b.tipo === 'CLASE' && b.curso_id === curso && +b.dia === d && /electivo/i.test(b.detalle || '') && tmin(b.ini) < B && tmin(b.fin) > A);
+  const delCurso = cid => cid === curso || (elec && esMedio(cid));
   for (const b of all('bloques')) {
-    if (curso && b.curso_id === curso && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) enCurso.add(b.func_id);
+    if (curso && delCurso(b.curso_id) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) enCurso.add(b.func_id);
     if (curso && b.curso_id === curso && b.tipo === 'CLASE') ensena.add(b.func_id); // le hace clases a ese curso (punto verde)
     if (+b.dia !== d || tmin(b.ini) >= B || tmin(b.fin) <= A) continue;
     if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) { liberado.add(b.func_id); (por[b.func_id] = por[b.func_id] || []); continue; } // su curso no tiene clases: queda libre
@@ -241,10 +253,10 @@ export function candidatos(fecha, ini, fin, curso) {
     const libre = b => b.tipo === 'NOLECT' || b.tipo === 'AULAREC', pie = esPIE(f);
     if (!bs.length && liberado.has(id)) { out.push({ id, nombre: f.nombre, grupo: pie ? 'OTRO' : 'DOC', tipo: 'LIBERADO', liberado: 1, ensena: ensena.has(id), n: cnt[f.id] || 0 }); continue; }
     let g = '';
-    if (curso && bs.some(b => b.tipo === 'CODOC' && b.curso_id === curso && solapa(b) >= Math.min(20, dur))) g = 'PIE_CURSO';
-    else if (bs.every(b => libre(b) || (b.tipo === 'CODOC' && b.curso_id === curso))) {
+    if (curso && bs.some(b => b.tipo === 'CODOC' && delCurso(b.curso_id) && solapa(b) >= Math.min(20, dur))) g = 'PIE_CURSO';
+    else if (bs.every(b => libre(b) || (b.tipo === 'CODOC' && delCurso(b.curso_id)))) {
       const ar = bs.some(b => b.tipo === 'AULAREC');
-      if (pie && ar && curso && (enCurso.has(id) || bs.some(b => b.curso_id === curso))) g = 'PIE_AR';
+      if (pie && ar && curso && (enCurso.has(id) || bs.some(b => delCurso(b.curso_id)))) g = 'PIE_AR';
       else if (!pie) g = 'DOC';
       else g = 'OTRO';
     }
