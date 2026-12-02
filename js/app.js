@@ -27,6 +27,8 @@ function crearFuncionario(nombre) {
   return id;
 }
 const fn = id => (get('funcionarios', id) || {}).nombre || (id ? '' : 'Por asignar');
+/** Qué se cubre: el curso o, en un electivo, «Electivo 1 · Física» (los cursos se desarman a esa hora). */
+const unidadTxt = b => b.curso_id || (L.electivoDe(b) ? String(b.detalle).replace(/^.*?(electivo\s*\d)/i, (m, x) => x[0].toUpperCase() + x.slice(1).toLowerCase()).trim() : b.detalle) || '—';
 const materia = b => { const d = String(b.detalle || ''); const p = d.split('·'); return (p.length > 1 ? p[p.length - 1] : d.replace(/^\s*\d\s*[º°]\s*(medio|b[aá]sico)\s*[a-d]\b/i, '')).trim() || d; };
 const rango = b => `${b.ini}–${b.fin}`;
 
@@ -79,7 +81,7 @@ function sinClasesTxt(a, fecha) {
 function tarjetaAusencia(a, fecha) {
   const af = L.tramos(a, fecha), jor = L.textoTramo(a.jornada) ? ' · ' + L.textoTramo(a.jornada) : '';
   return `<div class="aus"><div class="aus-h" data-a="edit-aus" data-id="${a.id}"><span class="avatar pink">${ic('user')}</span><div><b>${esc(nc(nomAus(a)))}</b><small>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}${jor}${a.hasta && a.hasta !== a.fecha ? ` · hasta ${L.fechaCorta(a.hasta)}` : ''}${a.nota ? ' · ' + esc(a.nota) : ''}</small></div></div>
-    ${af.length ? LEYENDA_COB + af.map(t => `<div class="afe ${t.cubre ? 'ok' : ''}"><div class="afe-i"><span class="blk">${t.codigo}</span><div><b>${esc(t.b.curso_id || t.b.detalle || '—')}</b>${t.b.curso_id ? ' · ' + esc(materia(t.b)) : ''}<small>${t.ini}–${t.fin} · ${esc(L.nombreEspacio(t.b.sala_id) || 'Sala por definir')}</small></div></div>${chipsCobertura(a, t, fecha)}</div>`).join('')
+    ${af.length ? LEYENDA_COB + af.map(t => `<div class="afe ${t.cubre ? 'ok' : ''}"><div class="afe-i"><span class="blk">${t.codigo}</span><div><b>${esc(unidadTxt(t.b))}</b>${t.b.curso_id ? ' · ' + esc(materia(t.b)) : ''}<small>${t.ini}–${t.fin} · ${esc(L.nombreEspacio(t.b.sala_id) || 'Sala por definir')}</small></div></div>${chipsCobertura(a, t, fecha)}</div>`).join('')
       : `<p class="muted sm pad">${a.func_id ? sinClasesTxt(a, fecha) : 'Persona externa a la nómina: sin horario registrado.'}</p>`}</div>`;
 }
 function vHoy() {
@@ -149,7 +151,7 @@ function parteDatos(f) {
       if (L.modoReemp(a) === 'contratado') rem = [{ t: nombreParte(L.cob(a)['*|*']) + ' (reemplazo contratado)' }];
       else if (!tr.length) rem = [{ t: a.func_id ? 'Sin clases que cubrir' : 'Sin reemplazo', mut: 1 }];
       else if (tr.length > 1 && nombres.length === 1 && nombres[0]) rem = [{ t: nombreParte(nombres[0]) }];
-      else rem = tr.map(x => ({ t: `${x.ini}–${x.fin} (${x.b.curso_id ? cursoCorto(x.b.curso_id) : x.b.detalle || '—'}) `, fin: x.cubre ? nombreParte(x.cubre) : x.parcial ? 'EN PARTE' : 'POR DEFINIR', mal: !x.cubre }));
+      else rem = tr.map(x => ({ t: `${x.ini}–${x.fin} (${x.b.curso_id ? cursoCorto(x.b.curso_id) : unidadTxt(x.b)}) `, fin: x.cubre ? nombreParte(x.cubre) : x.parcial ? 'EN PARTE' : 'POR DEFINIR', mal: !x.cubre }));
       filas.push([{ t: nombreParte(nomAus(a)), sub: sub ? [sub] : [] }, rem]);
     }
     if (filas.length) grupos.push({ t, filas });
@@ -451,7 +453,7 @@ function mReemplazos(id, nuevo) {
     const c0 = candCurso(r), prim = c0.filter(p => p.grupo === 'PIE_CURSO' || p.grupo === 'PIE_AR' || p.grupo === 'CONV'), doc = c0.filter(p => p.grupo === 'DOC').sort((x, y) => (y.ensena ? 1 : 0) - (x.ensena ? 1 : 0)), vis = prim.concat(doc.slice(0, 3)), resto = c0.filter(p => !vis.includes(p));
     return vis.map(p => chipS(r, p)).join('') + (resto.length ? `<button type="button" class="chip sm g-rojo otros" data-a="rp-mas" data-k="${esc(r.clave)}">Otros (${resto.length})</button><div class="chips rp-mas" data-k="${esc(r.clave)}" hidden>${resto.map(p => chipS(r, p)).join('')}</div>` : '')
       + (!c0.length ? '<span class="muted sm">Nadie libre en todas sus horas · </span>' : '') + `<button type="button" class="chip sm dark" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(L.INSPECTORIA)}">Inspectoría + Guía</button>`; };
-  const filas = cs.map(r => `<tr><td><b>${esc(r.curso || r.detalle)}</b>${r.curso ? `<small>${esc(materia(r.bloques[0]))}</small>` : ''}</td><td class="sm">${r.tramos.map(t => `${DIA3(t.dia)} ${t.ini}–${t.fin}`).join('<br>')}</td>
+  const filas = cs.map(r => `<tr><td><b>${esc(r.curso || unidadTxt(r.bloques[0]))}</b>${r.curso ? `<small>${esc(materia(r.bloques[0]))}</small>` : ''}</td><td class="sm">${r.tramos.map(t => `${DIA3(t.dia)} ${t.ini}–${t.fin}`).join('<br>')}</td>
     <td><input class="rp" data-k="${esc(r.clave)}" list="dl-func" value="${esc(nc(val(r.clave)))}" placeholder="Nombre del reemplazo" ${ed() ? '' : 'disabled'}><div class="chips rp-chips">${sug(r)}${ed() ? `<button type="button" class="chip sm g-gris" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(L.NO_REQUIERE)}">No requiere</button>` : ''}</div></td></tr>`).join('');
   const dato = (k, v) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`;
   modal(`${a.tipo === 'LICENCIA' ? 'Licencia médica' : L.AUS_TIPOS[a.tipo] || 'Ausencia'} · ${nc(nomAus(a))}`,
@@ -695,7 +697,7 @@ function previaAusencia() {
   const marcado = !!(box.querySelector('[name=nuevo_id]') || {}).checked;
   if (!fu) return box.innerHTML = `<div class="alert">${ic('user')}<div>Nombre libre (fuera de la nómina): se registrará sin cruce de horario.${adm() ? `<label class="chk nuevo-id"><input type="checkbox" name="nuevo_id" value="SI" ${marcado ? 'checked' : ''}><span>Agregar a la nómina con un ID nuevo</span></label>` : ''}</div></div>`;
   const aa = { func_id: fu.id, jornada: o.jornada, cobertura: '' }, af = L.tramos(aa, o.fecha);
-  box.innerHTML = af.length ? `<div class="alert pink">${ic('alert')}<div><b>Deja ${af.length} tramo${af.length > 1 ? 's' : ''} de clases sin docente el ${L.DIAS[L.dow(o.fecha)].toLowerCase()}:</b><div class="prevl">${af.map(t => `<span><b>${t.ini}–${t.fin}</b> ${esc(t.b.curso_id || t.b.detalle)} · ${L.candidatos(o.fecha, t.ini, t.fin, L.unidadBloque(t.b)).filter(p => p.grupo !== 'OTRO').length} disp.</span>`).join('')}</div></div></div>` : `<div class="alert green">${ic('check')}<div>${esc(sinClasesTxt(aa, o.fecha))}</div></div>`;
+  box.innerHTML = af.length ? `<div class="alert pink">${ic('alert')}<div><b>Deja ${af.length} tramo${af.length > 1 ? 's' : ''} de clases sin docente el ${L.DIAS[L.dow(o.fecha)].toLowerCase()}:</b><div class="prevl">${af.map(t => `<span><b>${t.ini}–${t.fin}</b> ${esc(unidadTxt(t.b))} · ${L.candidatos(o.fecha, t.ini, t.fin, L.unidadBloque(t.b)).filter(p => p.grupo !== 'OTRO').length} disp.</span>`).join('')}</div></div></div>` : `<div class="alert green">${ic('check')}<div>${esc(sinClasesTxt(aa, o.fecha))}</div></div>`;
 }
 function mBloque(id, pre) {
   const b = get('bloques', id) || { tipo: 'CLASE', ...pre }, T = L.TIPOS[b.tipo] || {};
@@ -776,7 +778,7 @@ function confirmarOcupacion(filas, ok) {
 /** Choques de una persona en los bloques (clave "fecha|bloque,…") que se le van a asignar. */
 function choquesClaves(a, keys, nombre) {
   const por = new Map(); // por fecha: tramo completo (las horas seguidas se revisan juntas)
-  for (const x of String(keys).split(',')) { const [f, bid] = x.split('|'), b = get('bloques', bid); if (!b) continue; const t = por.get(f) || { ini: b.ini, fin: b.fin, curso: b.curso_id }; if (L.tmin(b.ini) < L.tmin(t.ini)) t.ini = b.ini; if (L.tmin(b.fin) > L.tmin(t.fin)) t.fin = b.fin; por.set(f, t); }
+  for (const x of String(keys).split(',')) { const [f, bid] = x.split('|'), b = get('bloques', bid); if (!b) continue; const t = por.get(f) || { ini: b.ini, fin: b.fin, curso: unidadTxt(b) }; if (L.tmin(b.ini) < L.tmin(t.ini)) t.ini = b.ini; if (L.tmin(b.fin) > L.tmin(t.fin)) t.fin = b.fin; por.set(f, t); }
   const filas = [];
   for (const [f, t] of por) for (const m of L.conflictosPersona(nombre, f, t.ini, t.fin, { excluirAus: a && a.id })) filas.push({ quien: nombre, txt: `${m} · para ${t.curso || 'otro curso'} ${t.ini}–${t.fin}` });
   return filas;
@@ -864,7 +866,7 @@ const A = {
     if (avisoOcupacion(f, choquesClaves(get('ausencias', f.dataset.id), f.dataset.k, n))) return;
     const v = !funcPorNombre(n) && !L.esIdF(n) && o.nuevo_id === 'SI' && adm() ? crearFuncionario(n) : n; setCob(f.dataset.id, f.dataset.k, v); cerrarModal(); },
   'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, L.unidadBloque(b));
-    modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(b.curso_id || b.detalle)} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes</p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
+    modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(unidadTxt(b))} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes</p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
   parte: () => mParte(parteDiario(ui.fecha)),
   'parte-add-aus': () => {
     const box = $('[data-form=aus-rapida]'), o = leerForm(box); if (!o.nombre) { $('#f_nombre').focus(); return toast('Escribe el nombre de quien falta', 'err'); }
