@@ -258,7 +258,7 @@ const HOJA_DE = {}; for (const t in ESQUEMA) { HOJA_DE[ESQUEMA[t][0]] = t; HOJA_
 const LEEME = [
   ['SIG-UTP · BASE DE DATOS UNIFICADA'], [''],
   ['Este libro es la base de datos completa de la plataforma. Es el ÚNICO archivo que necesitas conservar.'],
-  ['Para cargarlo: Ajustes → Base de datos → Cargar base unificada. Reemplaza todo lo que haya en la app.'],
+  ['Para cargarlo: Ajustes → Base de datos → Actualizar / agregar a la base. Agrega las filas nuevas y actualiza las que tienen el mismo id; NO borra lo que ya está en la app.'],
   ['Para actualizarlo: Ajustes → Descargar base unificada (hazlo como respaldo cada cierto tiempo).'], [''],
   ['HOJAS DE DATOS (se pueden editar en Excel respetando los encabezados):'],
   ['01_Semanas_Clases', 'Semanas lectivas. tipo = LECTIVA o RECESO (los recesos no cuentan en la numeración).'],
@@ -298,8 +298,15 @@ function importarUnificada(X, wb) {
   for (const t of tablas.tareas || []) for (const k of ['inicio', 'fin']) if (t[k] && !/^\d{4}-\d{2}-\d{2}$/.test(t[k])) throw new Error(`Fecha inválida en 11_Tareas (id ${t.id}, ${k}): "${t[k]}". Usa texto AAAA-MM-DD.`);
   for (const t of tablas.tareas || []) if (!t.inicio) throw new Error(`Falta la fecha de inicio en 11_Tareas (id ${t.id}).`);
   for (const w of tablas.semanas || []) if (!/^\d{4}-\d{2}-\d{2}$/.test(w.inicio || '')) throw new Error(`Fecha inválida en 01_Semanas_Clases (id ${w.id}).`);
-  for (const t in ESQUEMA) if (tablas[t]) { bulk(t, tablas[t], true); res.push(`${tablas[t].length} ${{ cumpleanos: 'cumpleaños', matriz: 'actividades fijas' }[t] || t}`); }
-  return `Base unificada cargada: ${res.join(', ')}.`;
+  // FUSIONAR, nunca reemplazar: lo que ya está en la app y no viene en el archivo se conserva; las filas con el mismo id se actualizan; las nuevas se agregan.
+  // Las hojas vacías o ausentes no tocan nada. (Para reemplazar todo, se carga el archivo directo en la Hoja de Google.)
+  for (const t in ESQUEMA) if (tablas[t] && tablas[t].length) {
+    const ya = new Map(all(t).map(r => [r.id, JSON.stringify(r)])); let nuevas = 0, cambiadas = 0; const aEscribir = [];
+    for (const r of tablas[t]) { const prev = ya.get(r.id); if (prev === undefined) { nuevas++; aEscribir.push(r); } else if (prev !== JSON.stringify(r)) { cambiadas++; aEscribir.push(r); } }
+    if (aEscribir.length) bulk(t, aEscribir);
+    if (nuevas || cambiadas) res.push(`${{ cumpleanos: 'cumpleaños', matriz: 'actividades fijas' }[t] || t}: ${nuevas} nuevas, ${cambiadas} actualizadas`);
+  }
+  return `Base unificada cargada (fusionada, no se borró nada): ${res.length ? res.join('; ') : 'sin diferencias con lo que ya había'}.`;
 }
 export async function exportarLibro() {
   const X = await sheetjs(), wb = X.utils.book_new();

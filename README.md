@@ -26,7 +26,7 @@ Toda la plataforma se carga y se respalda con **un único libro**: `SIG-UTP_Base
 Tiene una hoja `LEEME`, nueve hojas de datos (`01_Semanas_Clases` … `09_Cumpleanos`, con las mismas columnas
 que la planilla de Google) y hojas `VISTA_MES` con el calendario en grilla, solo de lectura.
 
-- **Cargar:** *Ajustes → Cargar base unificada* (reemplaza todo lo que haya).
+- **Cargar:** *Ajustes → Actualizar / agregar a la base* (fusiona por id: agrega y actualiza, nunca borra; para reemplazar todo se carga el archivo en la Hoja de Google).
 - **Respaldar / actualizar:** *Ajustes → Descargar base unificada*.
 - Se puede editar en Excel respetando encabezados, la columna `id`, fechas `AAAA-MM-DD` y horas `HH:MM`.
 - Las planillas antiguas (BD_AppSheet, Calendario Anual, Calendario Semanal) siguen aceptándose en
@@ -39,7 +39,7 @@ que la planilla de Google) y hojas `VISTA_MES` con el calendario en grilla, solo
 python3 -m http.server 8765
 ```
 
-Abre `http://localhost:8765`, ve a **Ajustes → Cargar base unificada** y elige el libro unificado.
+Abre `http://localhost:8765`, ve a **Ajustes → Actualizar / agregar a la base** y elige el libro unificado.
 En modo local los datos quedan solo en ese navegador.
 
 ## Opción A (recomendada mientras no haya Google Cloud): app servida por Apps Script
