@@ -268,6 +268,10 @@ function sincronizar_(ops, since, u) {
     var tocada = porTabla[t], trev = Number(all['REV_' + t]) || 0;
     if (!tocada && trev <= since && since > 0) return; // sin novedades: no se lee la hoja
     var sh = ss.getSheetByName(HOJAS[t]);
+    if (tocada) { // tabla o columnas nuevas (p. ej. 14_Solicitudes, orden de espacios): se crean antes de escribir para no perder datos
+      var h0 = sh && sh.getLastRow() ? sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getDisplayValues()[0] : [];
+      if (!sh || TABLAS[t].concat(META).some(function (c) { return h0.indexOf(c) < 0; })) sh = hoja_(ss, HOJAS[t], TABLAS[t].concat(META));
+    }
     if (!sh) return;
     var vals = sh.getDataRange().getDisplayValues();
     var head = vals[0], col = {};
