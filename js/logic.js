@@ -555,3 +555,102 @@ export function unificarSalas(T) {
     refs[t] = (T[t] || []).filter(r => mapa.has(r[c])).map(r => ({ ...r, [c]: mapa.get(r[c]) }));
   return { espacios, borrar, mapa, refs };
 }
+
+// ---------- revisión de datos (modo revisión) ----------
+/** Busca datos inconsistentes o faltantes. Devuelve [{ k, g, sev: 'error'|'aviso'|'info', txt, det, t, id }]
+ * k es una clave estable (para poder ignorar un aviso); t/id indican qué registro abrir para corregirlo. */
+export function revisarDatos() {
+  const out = [], add = (g, sev, k, txt, det, t, id) => out.push({ g, sev, k, txt, det: det || '', t: t || '', id: id || '' });
+  const F = all('funcionarios'), fIds = new Set(F.map(f => f.id)), C = new Set(all('cursos').map(c => c.id)), E = new Set(all('espacios').map(e => e.id));
+  const nomF = id => (get('funcionarios', id) || {}).nombre || id, tieneBloques = new Set(all('bloques').map(b => b.func_id));
+  // Funcionarios
+  const porNom = new Map();
+  for (const f of F) {
+    const n = String(f.nombre || '');
+    if (!n.trim()) { add('Funcionarios', 'error', 'f-sin-nombre|' + f.id, 'Funcionario sin nombre', f.id, 'funcionarios', f.id); continue; }
+    const k = norm(n); if (porNom.has(k)) add('Funcionarios', 'error', 'f-dup|' + f.id, `Nombre repetido: «${n}»`, `Fichas ${porNom.get(k)} y ${f.id}. Une los datos en una sola ficha.`, 'funcionarios', f.id); else porNom.set(k, f.id);
+    if (/\s{2,}|^\s|\s$/.test(n)) add('Funcionarios', 'aviso', 'f-esp|' + f.id, `Espacios de más en el nombre: «${n}»`, '', 'funcionarios', f.id);
+    if (n === n.toUpperCase() && /[A-ZÁÉÍÓÚÑ]{3}/.test(n)) add('Funcionarios', 'aviso', 'f-mayus|' + f.id, `Nombre en mayúsculas: «${n}»`, 'Escríbelo como «Nombre Apellido».', 'funcionarios', f.id);
+    else if (n === n.toLowerCase()) add('Funcionarios', 'aviso', 'f-minus|' + f.id, `Nombre en minúsculas: «${n}»`, '', 'funcionarios', f.id);
+    if (n.trim().split(/\s+/).length < 2) add('Funcionarios', 'aviso', 'f-corto|' + f.id, `Nombre incompleto: «${n}»`, 'Falta el apellido.', 'funcionarios', f.id);
+    if (!f.estamento) add('Funcionarios', 'aviso', 'f-est|' + f.id, `${n}: sin estamento`, 'Docente, PIE, asistente u otro.', 'funcionarios', f.id);
+    if (!f.cargo || /por completar/i.test(f.cargo)) add('Funcionarios', 'info', 'f-cargo|' + f.id, `${n}: cargo por completar`, '', 'funcionarios', f.id);
+    if ((f.estamento === 'Docente' || f.estamento === 'PIE') && !f.email) add('Funcionarios', 'info', 'f-mail|' + f.id, `${n}: sin correo institucional`, 'Sin correo no puede entrar a su vista docente.', 'funcionarios', f.id);
+    else if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) add('Funcionarios', 'error', 'f-mail-mal|' + f.id, `${n}: correo no válido «${f.email}»`, '', 'funcionarios', f.id);
+    if (f.estamento === 'Docente' && !tieneBloques.has(f.id)) add('Funcionarios', 'aviso', 'f-sinhor|' + f.id, `${n}: docente sin horario`, 'No tiene bloques en el horario. Si ya no trabaja en el colegio, elimínalo de la nómina.', 'funcionarios', f.id);
+  }
+  const mails = new Map(); for (const f of F) if (f.email) { const m = f.email.trim().toLowerCase(); if (mails.has(m)) add('Funcionarios', 'error', 'f-mail-dup|' + f.id, `Correo repetido: ${m}`, `Lo tienen ${nomF(mails.get(m))} y ${f.nombre}.`, 'funcionarios', f.id); else mails.set(m, f.id); }
+  // Horario (bloques)
+  const vistos = new Set(), sinDoc = new Map(), comoClase = new Map(), erratas = new Map();
+  const ERRATAS = { planifcacion: 'Planificación', planiicacion: 'Planificación', prepaacion: 'Preparación', coalacion: 'Colación', experimentacion__musical: '', futbol: 'Fútbol' };
+  const sugerir = d => /taller|extraescolar|acle|folclore|ajedrez|debate|teatro|muralismo|cortometraje/i.test(d) ? 'ACLE' : /coord/i.test(d) ? 'COORD' : /c(jo)?\.? de profesores|consejo/i.test(d) ? 'CONSEJO' : /reu.*depart/i.test(d) ? 'DEPTO' : /colaci|coalaci/i.test(d) ? 'COLACION' : /planif|planii|prepa|lactancia/i.test(d) ? 'NOLECT' : /utp|sncae|icyt|rrss|traslado|pruebas atrasadas/i.test(d) ? 'GESTION' : '';
+  for (const b of all('bloques')) {
+    const quien = fIds.has(b.func_id) ? nomF(b.func_id) : (b.func_id || 'sin docente'), cuando = `${DIAS[+b.dia] || 'día ' + b.dia} ${b.ini}–${b.fin}`;
+    if (!b.func_id) { if (String(b.id).startsWith('G-')) { if (!/electivo/i.test(b.detalle || '')) { const k = b.curso_id || '—'; (sinDoc.get(k) || sinDoc.set(k, []).get(k)).push(b); } }
+      else add('Horario', 'error', 'b-func|' + b.id, `Bloque sin docente (${cuando})`, `${b.curso_id || ''} ${b.detalle || ''}`.trim(), 'bloques', b.id); }
+    else if (!fIds.has(b.func_id)) add('Horario', 'error', 'b-func|' + b.id, `Bloque de una ficha que no existe «${b.func_id}» (${cuando})`, 'Asigna a alguien de la nómina o elimina el bloque.', 'bloques', b.id);
+    if (!(+b.dia >= 1 && +b.dia <= 6) || !/^\d{1,2}:\d{2}$/.test(b.ini || '') || !/^\d{1,2}:\d{2}$/.test(b.fin || '') || tmin(b.fin) <= tmin(b.ini)) add('Horario', 'error', 'b-hora|' + b.id, `${quien}: horario inválido (${cuando})`, '', 'bloques', b.id);
+    if (!TIPOS[b.tipo]) add('Horario', 'error', 'b-tipo|' + b.id, `${quien}: tipo de bloque desconocido «${b.tipo}»`, cuando, 'bloques', b.id);
+    if (b.tipo === 'CLASE' && b.curso_id && !C.has(b.curso_id)) add('Horario', 'error', 'b-curso|' + b.id, `${quien}: clase con un curso que no existe «${b.curso_id}»`, `${cuando}. Si no es una clase, cambia el tipo de bloque.`, 'bloques', b.id);
+    if (b.tipo === 'CLASE' && !b.curso_id && b.func_id && !electivoDe(b)) { const d = String(b.detalle || '').split('·')[0].replace(/\(.*?\)/g, '').trim() || '(sin detalle)', k = b.func_id + '|' + norm(d); (comoClase.get(k) || comoClase.set(k, { b, d, n: 0 }).get(k)).n++; }
+    if (b.sala_id && !E.has(b.sala_id)) add('Horario', 'aviso', 'b-sala|' + b.id, `${quien}: sala que no existe «${b.sala_id}»`, cuando, 'bloques', b.id);
+    for (const w of norm(b.detalle).split(/[^a-zñ]+/)) if (w in ERRATAS && ERRATAS[w]) { const k = w + '|' + b.func_id; if (!erratas.has(k)) erratas.set(k, { b, w }); }
+  }
+  for (const [c, l] of sinDoc) add('Horario', 'aviso', 'b-sindoc|' + c, `${c}: ${l.length} bloque${l.length > 1 ? 's' : ''} del horario sin docente`, l.slice(0, 4).map(b => `${DIAS[+b.dia].slice(0, 3)} ${b.ini} ${b.detalle || ''}`.trim()).join(' · ') + (l.length > 4 ? '…' : ''), 'bloques', l[0].id);
+  for (const { b, d, n } of comoClase.values()) { const t = sugerir(d); add('Horario', 'aviso', 'b-sincurso|' + b.func_id + '|' + norm(d), `${nomF(b.func_id)}: «${d}» está como clase sin curso${n > 1 ? ` (${n} bloques)` : ''}`, t ? `Parece «${TIPOS[t].n}»: cambia el tipo de bloque para que no se cuente como clase que hay que reemplazar.` : 'Asígnale el curso o cambia el tipo de bloque.', 'bloques', b.id); }
+  for (const { b, w } of erratas.values()) add('Horario', 'info', 'b-errata|' + b.id, `${nomF(b.func_id)}: posible error de tipeo «${String(b.detalle).trim()}»`, `¿Quisiste decir «${ERRATAS[w]}»?`, 'bloques', b.id);
+  // dos bloques de la misma persona a la misma hora (sin contar horas libres), agrupado por persona
+  const pd_ = new Map(), cruces = new Map(); for (const b of all('bloques')) if (b.func_id && !LIBRES.has(b.tipo)) { const k = b.func_id + '|' + b.dia; (pd_.get(k) || pd_.set(k, []).get(k)).push(b); }
+  for (const l of pd_.values()) { l.sort((x, y) => tmin(x.ini) - tmin(y.ini)); for (let i = 1; i < l.length; i++) { const x = l[i - 1], b = l[i];
+    if (tmin(b.ini) < tmin(x.fin) && !(x.tipo === b.tipo && x.curso_id === b.curso_id) && !vistos.has(b.func_id + '|' + b.dia + '|' + b.ini)) { vistos.add(b.func_id + '|' + b.dia + '|' + b.ini);
+      const c = cruces.get(b.func_id) || cruces.set(b.func_id, []).get(b.func_id); c.push({ b, txt: `${DIAS[+b.dia].slice(0, 3)} ${b.ini}: ${(TIPOS[x.tipo] || {}).n || x.tipo}${x.curso_id ? ' ' + x.curso_id : ''} y ${(TIPOS[b.tipo] || {}).n || b.tipo}${b.curso_id ? ' ' + b.curso_id : ''}` }); } } }
+  for (const [fid, l] of cruces) add('Horario', 'aviso', 'b-choque|' + fid + '|' + l.length, `${nomF(fid)}: ${l.length} cruce${l.length > 1 ? 's' : ''} de horario (dos bloques a la misma hora)`, l.slice(0, 3).map(x => x.txt).join(' · ') + (l.length > 3 ? ' …' : ''), 'bloques', l[0].b.id);
+  // Cursos
+  for (const c of all('cursos')) {
+    if (!c.profesor_jefe_id) add('Cursos', 'aviso', 'c-pj|' + c.id, `${c.id}: sin profesor/a jefe`, '', 'cursos', c.id);
+    else if (!fIds.has(c.profesor_jefe_id)) add('Cursos', 'error', 'c-pj-mal|' + c.id, `${c.id}: profesor/a jefe no está en la nómina`, `Ficha «${c.profesor_jefe_id}».`, 'cursos', c.id);
+    for (const p of String(c.equipo_pie_ids || '').split(',').map(x => x.trim()).filter(Boolean)) if (!fIds.has(p)) add('Cursos', 'error', 'c-pie|' + c.id + '|' + p, `${c.id}: integrante PIE que no está en la nómina «${p}»`, '', 'cursos', c.id);
+    if (!c.ciclo) add('Cursos', 'aviso', 'c-ciclo|' + c.id, `${c.id}: sin ciclo`, '', 'cursos', c.id);
+    if (c.sala_id && !E.has(c.sala_id)) add('Cursos', 'aviso', 'c-sala|' + c.id, `${c.id}: sala base que no existe`, '', 'cursos', c.id);
+    if (!all('bloques').some(b => b.curso_id === c.id && b.tipo === 'CLASE')) add('Cursos', 'aviso', 'c-sinhor|' + c.id, `${c.id}: sin clases en el horario`, '', 'cursos', c.id);
+  }
+  // Espacios
+  const espNom = new Map();
+  for (const e of all('espacios')) {
+    const k = norm(e.nombre); if (espNom.has(k)) add('Espacios', 'aviso', 'e-dup|' + e.id, `Espacio repetido: «${e.nombre}»`, `Fichas ${espNom.get(k)} y ${e.id}.`, 'espacios', e.id); else espNom.set(k, e.id);
+    if (!e.edificio || !EDIFICIOS[e.edificio]) add('Espacios', 'aviso', 'e-edif|' + e.id, `${e.nombre}: sin edificio`, '', 'espacios', e.id);
+    if (e.reservable === 'SI' && !e.encargado) add('Espacios', 'info', 'e-enc|' + e.id, `${e.nombre}: se puede pedir pero no tiene encargado/a`, '', 'espacios', e.id);
+    if (e.reservable === 'SI' && !e.capacidad) add('Espacios', 'info', 'e-cap|' + e.id, `${e.nombre}: se puede pedir pero no tiene capacidad`, '', 'espacios', e.id);
+  }
+  // Ausencias
+  for (const a of all('ausencias')) {
+    const n = a.func_id ? nomF(a.func_id) : a.nombre, per = `${fechaCorta(a.fecha)}${a.hasta && a.hasta !== a.fecha ? ' al ' + fechaCorta(a.hasta) : ''}`;
+    if (!a.func_id || !fIds.has(a.func_id)) { const f = funcDeNombre(a.nombre); add('Ausencias', f ? 'aviso' : 'info', 'a-func|' + a.id, `Ausencia sin ficha: «${a.nombre || '—'}» (${per})`, f ? `Parece ser ${f.nombre}: ábrela y elígela de la lista para que se calculen sus bloques.` : 'No está en la nómina: no se calculan sus bloques.', 'ausencias', a.id); }
+    if (a.hasta && a.hasta < a.fecha) add('Ausencias', 'error', 'a-fechas|' + a.id, `${n}: termina antes de empezar (${a.fecha} → ${a.hasta})`, '', 'ausencias', a.id);
+    if (!AUS_TIPOS[a.tipo]) add('Ausencias', 'aviso', 'a-tipo|' + a.id, `${n}: motivo desconocido «${a.tipo || '—'}»`, per, 'ausencias', a.id);
+    if (a.cobertura) { try { JSON.parse(a.cobertura); } catch { add('Ausencias', 'error', 'a-cob|' + a.id, `${n}: reemplazos dañados (${per})`, 'La columna cobertura no es válida.', 'ausencias', a.id); } }
+  }
+  const ausDup = new Map(); for (const a of all('ausencias')) { const k = (a.func_id || norm(a.nombre)) + '|' + a.fecha + '|' + (a.jornada || 'AMBAS'); if (ausDup.has(k)) add('Ausencias', 'aviso', 'a-dup|' + a.id, `Ausencia registrada dos veces: ${a.func_id ? nomF(a.func_id) : a.nombre} el ${fechaCorta(a.fecha)}`, 'Revisa y elimina una.', 'ausencias', a.id); else ausDup.set(k, a.id); }
+  // Calendario
+  const evDup = new Map();
+  for (const e of all('eventos')) {
+    const t = String(e.titulo || '').trim();
+    if (!t || /^[\d\s:/.\-–()]+$/.test(t)) add('Calendario', 'aviso', 'ev-tit|' + e.id, `Actividad sin título (${fechaCorta(e.fecha)})`, t ? `Solo dice «${t}».` : '', 'eventos', e.id);
+    if (!/^\d{4}-\d\d-\d\d$/.test(e.fecha || '')) add('Calendario', 'error', 'ev-fecha|' + e.id, `Actividad con fecha inválida: «${t}»`, String(e.fecha || '—'), 'eventos', e.id);
+    if (e.espacio_id && !E.has(e.espacio_id)) add('Calendario', 'info', 'ev-esp|' + e.id, `«${t}»: espacio que no existe`, fechaCorta(e.fecha), 'eventos', e.id);
+    const k = e.fecha + '|' + norm(t) + '|' + (e.hora || ''); if (t && evDup.has(k)) add('Calendario', 'aviso', 'ev-dup|' + e.id, `Actividad repetida: «${t}» (${fechaCorta(e.fecha)})`, '', 'eventos', e.id); else evDup.set(k, e.id);
+  }
+  // Cumpleaños
+  for (const c of all('cumpleanos')) {
+    if (!(+c.dia >= 1 && +c.dia <= 31 && +c.mes >= 1 && +c.mes <= 12)) add('Cumpleaños', 'error', 'cu-fecha|' + c.id, `${c.nombre}: fecha inválida`, `${c.dia}/${c.mes}`, 'cumpleanos', c.id);
+    if (!c.func_id && !funcDeNombre(c.nombre)) add('Cumpleaños', 'info', 'cu-func|' + c.id, `${c.nombre}: no coincide con nadie de la nómina`, 'Revisa cómo está escrito el nombre.', 'cumpleanos', c.id);
+  }
+  // Semanas
+  const S = all('semanas').slice().sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+  for (let i = 0; i < S.length; i++) { const w = S[i];
+    if (w.inicio && dow(w.inicio) !== 1) add('Semanas', 'aviso', 'w-lunes|' + w.id, `Semana que no empieza en lunes (${w.inicio})`, '', 'semanas', w.id);
+    if (i && S[i - 1].inicio === w.inicio) add('Semanas', 'error', 'w-dup|' + w.id, `Semana repetida (${w.inicio})`, '', 'semanas', w.id); }
+  // Reservas
+  for (const r of all('reservas')) if (r.espacio_id && !E.has(r.espacio_id)) add('Reservas', 'info', 'r-esp|' + r.id, `Reserva con espacio que no existe (${fechaCorta(r.fecha)})`, r.lugar_original || r.espacio_id, 'reservas', r.id);
+  return out;
+}

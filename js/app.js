@@ -57,7 +57,7 @@ function render(fondo) {
   $('#sync').title = e.error || (e.email ? e.email + ' · ' + e.rol : '');
   const v = $('#view'), y = window.scrollY;
   if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
-  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, ...D.vistas, plan: () => P.vPlan(head), config: vCfg }[ui.view] || vHoy)();
+  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, ...D.vistas, plan: () => P.vPlan(head), config: vCfg, revision: vRevision }[ui.view] || vHoy)();
   window.scrollTo(0, y);
   $('#login').hidden = !(S.nube && !S.sesionValida() && !S.estado.rol);
   $('#banner').innerHTML = S.nube && !S.sesionValida() && S.estado.rol ? `<div class="banner">${ic('alert')} Sesión expirada: ves la copia guardada en este dispositivo. <button class="btn sm" data-a="relogin">Iniciar sesión</button></div>` : (e.sync === 'error' && e.error ? `<div class="banner pink">${ic('alert')} ${esc(e.error)}</div>` : '');
@@ -417,6 +417,30 @@ function licAnual(y) {
     <tfoot><tr><th>Total colegio</th><th>${sum('n')}</th><th>${sum('corridos')}</th><th>${sum('habiles')}</th><th></th></tr></tfoot></table><p class="muted sm">${filas.length} personas · ${con} con licencia médica en ${y}. Días corridos de cada licencia dentro del año; días hábiles = lunes a viernes.</p></div>`;
 }
 /** Días administrativos usados en el año por cada funcionario (días hábiles; ½ día cuenta 0,5). */
+// ============ MODO REVISIÓN (oculto: 5 toques en el escudo) ============
+// Lista lo que parece inconsistente o faltante en los datos y lleva directo a corregirlo. Lo ignorado se recuerda en este dispositivo.
+const REV_IGN = 'sigutp:rev-ign';
+const revIgn = () => { try { return new Set(JSON.parse(localStorage.getItem(REV_IGN) || '[]')); } catch { return new Set(); } };
+const SEV = { error: ['Error', 'pink', 'alert'], aviso: ['Revisar', 'amber', 'alert'], info: ['Completar', 'blue', 'edit'] };
+function vRevision() {
+  if (!ed()) return head('Revisión de datos', '') + '<div class="card empty"><p>Solo para la Jefatura de UTP.</p></div>';
+  const ign = revIgn(), todo = L.revisarDatos(), vis = todo.filter(x => ui.revIgn ? ign.has(x.k) : !ign.has(x.k));
+  const grupos = [...new Set(todo.map(x => x.g))], g = grupos.includes(ui.revG) ? ui.revG : '', sv = ui.revS || '';
+  const l = vis.filter(x => (!g || x.g === g) && (!sv || x.sev === sv)).sort((a, b) => ['error', 'aviso', 'info'].indexOf(a.sev) - ['error', 'aviso', 'info'].indexOf(b.sev));
+  const n = k => vis.filter(x => x.sev === k).length, lim = ui.revN || 60;
+  return head('Revisión de datos', `Modo secreto · ${vis.length ? `${vis.length} cosa${vis.length > 1 ? 's' : ''} por revisar` : 'todo en orden'}${ign.size ? ` · ${ign.size} ignorada${ign.size > 1 ? 's' : ''}` : ''}`,
+    `<button class="btn" data-a="rev-ign-ver">${ui.revIgn ? 'Ver pendientes' : 'Ver ignoradas'}</button><a class="btn" href="#hoy">Salir</a>`) +
+    `<div class="grid3 rev-kpi">${['error', 'aviso', 'info'].map(k => `<button class="card kpi ${sv === k ? 'sel' : ''}" data-a="rev-s" data-v="${sv === k ? '' : k}"><div class="kh"><span class="avatar ${SEV[k][1]}">${ic(SEV[k][2])}</span><span>${k === 'error' ? 'Errores<br>de datos' : k === 'aviso' ? 'Cosas<br>por revisar' : 'Datos<br>por completar'}</span></div><div class="big">${n(k)}</div></button>`).join('')}</div>
+     <div class="pills scroll"><button class="pill ${!g ? 'on' : ''}" data-a="rev-g" data-v="">Todo<i>${vis.length}</i></button>${grupos.map(x => `<button class="pill ${g === x ? 'on' : ''}" data-a="rev-g" data-v="${esc(x)}">${esc(x)}<i>${vis.filter(y => y.g === x).length}</i></button>`).join('')}</div>
+     <div class="card nopad">${l.length ? `<ul class="rev-l">${l.slice(0, lim).map(x => `<li class="rev-${x.sev}"><span class="tag ${SEV[x.sev][1]}">${SEV[x.sev][0]}</span><div class="grow"><b>${esc(x.txt)}</b>${x.det ? `<small>${esc(x.det)}</small>` : ''}<small class="rev-g">${esc(x.g)}</small></div>${x.t ? `<button class="btn sm dark" data-a="rev-fix" data-t="${esc(x.t)}" data-id="${esc(x.id)}">${ic('edit')} Corregir</button>` : ''}<button class="btn sm" data-a="rev-ign" data-k="${esc(x.k)}">${ui.revIgn ? 'Volver a mostrar' : 'Ignorar'}</button></li>`).join('')}</ul>${l.length > lim ? `<div class="rev-mas"><button class="btn" data-a="rev-mas">Mostrar ${Math.min(60, l.length - lim)} más (quedan ${l.length - lim})</button></div>` : ''}` : `<div class="empty"><p>${ui.revIgn ? 'No hay avisos ignorados.' : '✓ Nada pendiente en esta selección.'}</p></div>`}</div>`;
+}
+function revFix(t, id) {
+  if (t === 'ausencias') return mAusencia(id); if (t === 'eventos') return mEvento(id); if (t === 'bloques') return mBloque(id); if (t === 'cumpleanos') return mCumple(id);
+  if (t === 'reservas') return toast('Las reservas se corrigen en la Hoja (pestaña 12_Reservas)', 'err');
+  return mCrud(t, id);
+}
+let toquesEscudo = [];
+
 // ============ SOLICITUDES DE PERMISO (desde la vista docente) ============
 const solPend = () => all('solicitudes').filter(x => x.estado === 'PENDIENTE').sort((a, b) => a.fecha.localeCompare(b.fecha));
 const perSol = x => `${L.fechaCorta(x.fecha)}${x.hasta && x.hasta !== x.fecha ? ' al ' + L.fechaCorta(x.hasta) : ''}${x.tipo === 'ADMIN_MEDIO' ? (x.jornada === 'TARDE' ? ' · tarde' : ' · mañana') : ''}`;
@@ -927,7 +951,8 @@ const A = {
   'parte-img': async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': parteImagen(mEnvio.o.datos).then(pngDe) })]); toast('Imagen copiada: pégala en el correo', 'ok'); } catch { toast('Este navegador no permite copiar imágenes aquí: usa «Descargar imagen» y adjúntala', 'err'); } }, boletin: () => mEnvio('Boletín semanal', boletin(lunes())),
   'copiar-txt': () => copiar(mEnvio.o.texto), 'copiar-html': () => copiar(mEnvio.o.texto, mEnvio.o.html),
   mes: el => ui.mes = el.dataset.m, area: el => ui.area = el.dataset.v, htab: el => ui.hTab = el.dataset.v, ciclo: el => { ui.ciclo = el.dataset.v; ui.curso = ''; }, curso: el => ui.curso = el.dataset.v,
-  'ver-curso': el => { ui.curso = el.dataset.id; ui.hTab = 'curso'; }, sabdia: el => ui.sabDia = +el.dataset.v, sabj: el => ui.sabJ = el.dataset.v, edif: el => ui.edificio = el.dataset.v, 'esp-ord': () => { ui.espOrd = !ui.espOrd; }, 'ver-sol': el => mSolicitud(el.dataset.id), 'sol-aprobar': el => resolverSol(el.dataset.id, true), 'sol-rechazar': el => resolverSol(el.dataset.id, false), 'esp-mover': el => moverEsp(el.dataset.id, '', +el.dataset.n), cfg: el => { ui.cfg = el.dataset.v; ui.q = ''; },
+  'ver-curso': el => { ui.curso = el.dataset.id; ui.hTab = 'curso'; }, sabdia: el => ui.sabDia = +el.dataset.v, sabj: el => ui.sabJ = el.dataset.v, edif: el => ui.edificio = el.dataset.v, 'esp-ord': () => { ui.espOrd = !ui.espOrd; }, 'rev-fix': el => revFix(el.dataset.t, el.dataset.id), 'rev-g': el => { ui.revG = el.dataset.v; ui.revN = 0; }, 'rev-s': el => { ui.revS = el.dataset.v; ui.revN = 0; }, 'rev-mas': () => { ui.revN = (ui.revN || 60) + 60; }, 'rev-ign-ver': () => { ui.revIgn = !ui.revIgn; },
+  'rev-ign': el => { const s = revIgn(), k = el.dataset.k; if (s.has(k)) s.delete(k); else s.add(k); try { localStorage.setItem(REV_IGN, JSON.stringify([...s])); } catch { } }, 'ver-sol': el => mSolicitud(el.dataset.id), 'sol-aprobar': el => resolverSol(el.dataset.id, true), 'sol-rechazar': el => resolverSol(el.dataset.id, false), 'esp-mover': el => moverEsp(el.dataset.id, '', +el.dataset.n), cfg: el => { ui.cfg = el.dataset.v; ui.q = ''; },
   exportar: () => exportarLibro().catch(e => toast(e.message, 'err')), sync: () => S.sincronizar(), 'recargar-todo': () => { S.recargarTodo(); toast('Descargando la Hoja completa…'); }, relogin: () => { $('#login').hidden = false; },
   salir: el => { if (!el.dataset.ok) { el.dataset.ok = 1; el.textContent = '¿Seguro? Toca de nuevo'; return; } S.cerrarSesion(true); },
   'ver-accesos': async () => { ui.acc = 'cargando'; pedir(); ui.acc = (await S.cargarAccesos()) || 'error'; pedir(); },
@@ -935,6 +960,7 @@ const A = {
 };
 Object.assign(A, P.ACCIONES);
 document.addEventListener('click', e => {
+  if (e.target.closest('.brand') && ed()) { const t = Date.now(); toquesEscudo = toquesEscudo.filter(x => t - x < 2500).concat(t); if (toquesEscudo.length >= 5) { toquesEscudo = []; e.preventDefault(); location.hash = '#revision'; toast('Modo revisión de datos', 'ok'); return; } }
   const el = e.target.closest('[data-a]'); if (!el) return;
   if (el.dataset.a === 'cerrar-ovl' && e.target !== el) return; // clic dentro de la ventana: dejar funcionar casillas, opciones y enlaces
   if (el.tagName !== 'A') e.preventDefault();
@@ -984,7 +1010,7 @@ function moverEsp(id, destino, paso) {
 }
 
 // ============ arranque ============
-function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = S.esDocente() ? (DOC_RUTAS.includes(h) ? h : 'mi-dia') : (VISTAS.some(v => v[0] === h) || DOC_RUTAS.includes(h) || h === 'config' || h === 'plan' ? h : 'hoy'); cerrarModal(); render(); window.scrollTo(0, 0); }
+function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = S.esDocente() ? (DOC_RUTAS.includes(h) ? h : 'mi-dia') : (VISTAS.some(v => v[0] === h) || DOC_RUTAS.includes(h) || h === 'config' || h === 'plan' || h === 'revision' ? h : 'hoy'); cerrarModal(); render(); window.scrollTo(0, 0); }
 S.cargarLocal();
 if (S.puedeEditar()) {
   const mig = all('eventos').map(L.migrarEvento).filter(Boolean); if (mig.length) S.bulk('eventos', mig); // nombres de columnas anteriores
