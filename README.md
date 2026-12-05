@@ -91,8 +91,13 @@ En `detalle`, las subsecciones se escriben `## E. Media` (una celda que empieza 
 
 ## Uso diario
 
-- **Hoy:** botón *Registrar ausencia* → al elegir el docente se ven de inmediato los bloques que deja sin atender y quién
-  puede cubrir (No lectivo / Aula de recursos PIE, ordenados por quien lleva menos reemplazos en el mes). Un toque asigna.
+- **Ausencias:** un solo formulario *Registrar ausencia* (Hoy, Licencias y parte diario). Las **licencias** se resuelven
+  completas en su ficha: *se cubre por bloques en Hoy*, *una persona todo el período* o *no requiere reemplazo*. La asignación
+  bloque a bloque se hace solo en **Hoy**.
+- **Hoy:** cada bloque sin docente muestra quién puede cubrir, por prioridad: verde = PIE que ya está en ese curso; amarillo =
+  PIE del curso en aula de recursos; celeste = convivencia; rojo = docente cuyo curso no tiene clases o PIE del curso en
+  horas no lectivas o con otro curso. Quien solo está en horas no lectivas no se sugiere (se puede escribir con «Otro nombre…»).
+  Asignar a la PIE que ya está en el curso no da aviso de «ocupada».
   *Generar parte de las 08:00* arma el texto y la tabla para Gmail o WhatsApp.
 - **Semana:** dos barras a lo ancho de los cinco días, como el PDF. Orden de las burbujas de cada día:
   - *Actividades estudiantes:* 1) **notas especiales** (rojo pálido), 2) **¡Feliz cumpleaños!**
@@ -190,17 +195,38 @@ python3 tests/static-cors.py 8767 &      # sitio estático con CORS (como GitHub
 node tests/gas.test.js BD.xlsx /tmp      # opción A: app servida por Apps Script
 node tests/semana.test.js Base_Unificada.xlsx /tmp  # modo edición, cumpleaños y PDF
 node tests/calendario.test.js Base_Unificada.xlsx /tmp  # mensual, formulario, repetidos y PDF de 1 hoja (44 semanas)
+node tests/reglas.test.js Base_Unificada.xlsx    # candidatos a reemplazo y PIE del curso
+node tests/permisos.test.js Base_Unificada.xlsx  # solicitud de administrativo con material y aprobación
+node tests/docente.test.js Base_Unificada.xlsx   # vista docente en el servidor (reservas, solicitudes, archivos)
 ```
 (requieren Playwright).
 
 ## Vista para docentes y asistentes
 
 Cada funcionario con correo en la nómina (columna `email` de `04_Funcionarios`) entra como **docente**; también se puede dar el rol en la hoja `usuarios`
-(`email`, `rol` = `docente`, `func_id` = su ficha). Ve solo **Mi día**, **Mi semana** y **Pedir espacio**:
+(`email`, `rol` = `docente`, `func_id` = su ficha). Ve solo **Mi día**, **Mi semana**, **Pedir espacio** y **Permisos**:
+- **Permisos:** pide día o ½ día administrativo u otro permiso. La app lista cada bloque de clases que deja y pide el material
+  de cada uno (indicaciones, un archivo de hasta 10 MB o un enlace). Los archivos quedan en la carpeta de Drive «SIG-UTP Materiales»,
+  junto a la Hoja, compartidos con el dominio del colegio. UTP ve las solicitudes en **Hoy** y **Licencias**; al aprobar se registra
+  la ausencia y el material queda como nota de cada bloque (lo ve quien reemplaza). Tabla `14_Solicitudes`.
+  *Requiere volver a publicar el Apps Script (nueva versión) para que el servidor acepte solicitudes y archivos.*
 - El servidor no le envía planeación interna, correos ni horas de contrato; de las ausencias solo recibe los reemplazos que le tocan, sin motivo.
 - Solo puede escribir **sus propias reservas** de espacios (el servidor fuerza su ficha y rechaza dobles reservas y fechas pasadas).
 - Los espacios que se pueden pedir se marcan con `reservable = SI` (Ajustes → Espacios → «Se puede reservar»).
 - Administración la previsualiza con el botón **Vista docente** (selector «Ver como»).
+
+## Espacios: orden del recorrido
+
+En **Horarios → Espacios → Ordenar** se arrastran los espacios (o con flechas) para dejarlos en el orden en que se recorre cada
+edificio, y se anota una **ubicación** corta («2° piso, pasillo norte»). Ese orden se usa en todas las listas y en *Pedir espacio*
+(columnas `orden` y `ubicacion` de `05_Espacios_Edificios`).
+
+## Modo revisión de datos (oculto)
+
+Tocar **5 veces el escudo** (arriba a la izquierda) abre la revisión de datos: lista errores (fichas o cursos inexistentes, fechas
+inválidas), cosas por revisar (actividades guardadas como clase, cruces de horario, cursos sin profesor jefe, ausencias sin ficha,
+duplicados) y datos por completar (correos, cargos, erratas). Cada aviso tiene **Corregir** (abre el registro) e **Ignorar**
+(se recuerda en ese dispositivo). Solo para quien puede editar.
 
 ## Registro de ingresos
 Cada visita (primera petición tras 30 min sin actividad) agrega una fila a la pestaña `accesos` de la Hoja (fecha_hora, email, rol, func_id, vía). La administración la ve en **Configuración → Datos y conexión → Ingresos a la plataforma**. Tras actualizar `Code.gs`, ejecuta `instalar()` una vez para crear la pestaña (también se crea sola al primer ingreso).
