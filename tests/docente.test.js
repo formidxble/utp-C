@@ -21,7 +21,7 @@ const U = 'http://localhost:8766/gas.html', ST = 'http://localhost:8767/js/store
 
   // 2) docente: ve su vista y no recibe datos internos
   const D1 = await abrir('docente@colegio.test', '#hoy'); await listo(D1);
-  assert.deepEqual(await D1.$$eval('#nav a', a => a.map(x => x.textContent.trim())), ['Mi día', 'Mi semana', 'Pedir espacio']); assert(await D1.locator('.tools a[href="#config"]').isHidden(), 'sin ajustes');
+  assert.deepEqual(await D1.$$eval('#nav a', a => a.map(x => x.textContent.trim())), ['Mi día', 'Mi semana', 'Pedir espacio', 'Permisos']); assert(await D1.locator('.tools a[href="#config"]').isHidden(), 'sin ajustes');
   assert(/#mi-dia|Mi día/.test(await D1.textContent('.phead h1')) || true);
   const aus = await tabla(D1, 'ausencias'), fu = await tabla(D1, 'funcionarios');
   assert.equal(aus.length, 1, 'solo el reemplazo que le toca'); assert(!('tipo' in aus[0]) && !('nota' in aus[0]) && !('nombre' in aus[0]), 'sin motivo ni nombre');
@@ -70,6 +70,25 @@ const U = 'http://localhost:8766/gas.html', ST = 'http://localhost:8767/js/store
   await D1.goto(`${U}?u=docente%40colegio.test#pedir`); await listo(D1); await D1.waitForSelector('.pe-tab');
   const btn = D1.locator(`[data-a=pe-del][data-id="${miaId}"]`).first(); await btn.click(); await btn.click(); await listo(D1);
   h = await (await fetch('http://localhost:8766/__sheet')).json(); const fx = h['12_Reservas'].find(r => r[0] === miaId); assert(fx[col._del], 'anulada en la Hoja'); console.log('✓ docente anuló su reserva');
+
+  // 7b) solicitudes de permiso: propias, siempre pendientes, no editables una vez revisadas; subir material
+  const s1 = await post('docente@colegio.test', [{ t: 'solicitudes', id: 'SOL-1', row: { fecha: '2026-12-16', tipo: 'ADMINISTRATIVO', func_id: 'F33', estado: 'APROBADA', materiales: '{}' } }]);
+  assert.equal(s1.ok, true); h = await (await fetch('http://localhost:8766/__sheet')).json(); const SO = h['14_Solicitudes'], cs = Object.fromEntries(SO[0].map((x, i) => [x, i])), f1 = SO.find(r => r[0] === 'SOL-1');
+  assert.equal(f1[cs.func_id], 'F28', 'func_id forzado'); assert.equal(f1[cs.estado], 'PENDIENTE', 'el docente no puede aprobarse'); console.log('✓ solicitud del docente: a su nombre y pendiente');
+  assert.equal((await post('docente2@colegio.test', [{ t: 'solicitudes', id: 'SOL-1', row: { fecha: '2026-12-17' } }])).code, 403, 'no edita solicitudes ajenas');
+  assert.equal((await post('admin@colegio.test', [{ t: 'solicitudes', id: 'SOL-1', row: { estado: 'APROBADA', respuesta: 'ok' } }])).ok, true);
+  assert.equal((await post('docente@colegio.test', [{ t: 'solicitudes', id: 'SOL-1', row: { fecha: '2026-12-18' } }])).code, 409, 'no edita una solicitud ya revisada');
+  assert.equal((await post('docente2@colegio.test', [])).changes.solicitudes, undefined, 'no recibe solicitudes ajenas');
+  const up = await post('docente@colegio.test', []).then(() => fetch('http://localhost:8766/gas', { method: 'POST', headers: { 'x-user': 'docente@colegio.test' }, body: JSON.stringify({ since: 0, ops: [], subir: { nombre: 'guía.pdf', tipo: 'application/pdf', datos: Buffer.from('hola').toString('base64') } }) }).then(r => r.json()).then(t => typeof t === 'string' ? JSON.parse(t) : t));
+  assert(up.ok && /drive\.google\.com/.test(up.archivo.url), 'archivo subido: ' + JSON.stringify(up));
+  const ar = await (await fetch('http://localhost:8766/__archivos')).json(); assert.equal(ar[ar.length - 1].n, 4); assert(/^F28 · guía\.pdf$/.test(ar[ar.length - 1].nombre));
+  assert.equal((await fetch('http://localhost:8766/gas', { method: 'POST', headers: { 'x-user': 'sinficha@colegio.test' }, body: JSON.stringify({ since: 0, ops: [], subir: { nombre: 'x', datos: 'aGk=' } }) }).then(r => r.json()).then(t => typeof t === 'string' ? JSON.parse(t) : t)).code, 403);
+  console.log('✓ solicitudes protegidas en el servidor y subida de material a Drive');
+
+  await D1.goto(`${U}?u=docente%40colegio.test#permisos`); await listo(D1); await D1.fill('#sp_f', '2026-12-17'); await D1.dispatchEvent('#sp_f', 'change'); await D1.waitForSelector('[data-spf]', { state: 'attached' });
+  await D1.setInputFiles('[data-spf] >> nth=0', { name: 'guia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 prueba') });
+  await D1.waitForSelector('.sp-arch .chip a[href*="drive.google.com"]', { timeout: 15000 }); assert(await D1.locator('.sp-b.ok').count() >= 1, 'el bloque queda con material');
+  console.log('✓ docente sube un archivo como material desde su vista');
 
   // 8) vista previa para administración
   await A.goto(`${U}?u=admin%40colegio.test#mi-dia`); await listo(A); assert(await A.locator('#vc').count() === 1, 'selector «Ver como»'); console.log('✓ administración puede previsualizar la vista docente');

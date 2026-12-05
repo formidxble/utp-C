@@ -1,6 +1,6 @@
 import * as S from './store.js';
 import * as L from './logic.js';
-import { esc, $, ic, toast, modal, cerrarModal, campos, leerForm, initDrag, copiar } from './ui.js';
+import { esc, $, ic, toast, modal, cerrarModal, campos, leerForm, initDrag, copiar, conEnlaces } from './ui.js';
 import { importarArchivo, exportarLibro } from './io.js';
 import * as P from './plan.js';
 import * as DC from './docente.js';
@@ -8,7 +8,7 @@ import * as DC from './docente.js';
 const CFG = window.SIG_CONFIG || {};
 const { all, get, put, del } = S;
 const ui = { hSec: 'hor', matCat: '', licMes: '', licTipo: 'LA', view: 'hoy', fecha: L.proximoHabil(L.hoy()), mes: '', hTab: 'curso', ciclo: '', curso: '', func: '', sabDia: 0, sabJ: 'M', edit: false, rutMes: false, edificio: 'ED_MATRIZ', cfg: 'datos', q: '', area: '' };
-const VISTAS_DOC = [['mi-dia', 'Mi día', 'home'], ['mi-semana', 'Mi semana', 'week'], ['pedir', 'Pedir espacio', 'pin']], DOC_RUTAS = VISTAS_DOC.map(v => v[0]);
+const VISTAS_DOC = [['mi-dia', 'Mi día', 'home'], ['mi-semana', 'Mi semana', 'week'], ['pedir', 'Pedir espacio', 'pin'], ['permisos', 'Permisos', 'user']], DOC_RUTAS = VISTAS_DOC.map(v => v[0]);
 const VISTAS = [['hoy', 'Hoy', 'home'], ['semana', 'Semana', 'week'], ['calendario', 'Calendario', 'cal'], ['horarios', 'Horarios', 'grid']];
 const ed = () => S.puedeEditar(), adm = () => S.esAdmin();
 const lunes = () => L.lunesDe(ui.fecha);
@@ -75,7 +75,7 @@ const LEYENDA_COB = `<div class="cob-ley"><span class="g-verde">PIE en el curso<
 /** Notita de un reemplazo (ej.: «deja guía en UTP»): visible para todos, editable por quien puede editar. Se guarda en la cobertura como «n|<primer bloque>». */
 function notaCob(a, t) {
   const k = t.keys.split(',')[0];
-  return t.nota || ed() ? `<div class="nota-cob">${t.nota ? `<span class="tag amber">${ic('edit')} ${esc(t.nota)}</span>` : ''}${ed() ? `<button type="button" class="lnk" data-a="nota-cob" data-id="${a.id}" data-nk="${esc(k)}">${t.nota ? 'Editar nota' : '+ Nota'}</button>` : ''}</div>` : '';
+  return t.nota || ed() ? `<div class="nota-cob">${t.nota ? `<span class="tag amber nota-t">${ic('edit')} ${conEnlaces(t.nota)}</span>` : ''}${ed() ? `<button type="button" class="lnk" data-a="nota-cob" data-id="${a.id}" data-nk="${esc(k)}">${t.nota ? 'Editar nota' : '+ Nota'}</button>` : ''}</div>` : '';
 }
 function chipsCobertura(a, t, fecha) {
   if (t.cubre) return `<div class="cubre"><span class="tag ${t.cubre === L.NO_REQUIERE ? 'gray' : 'green'}">${ic('check')} ${esc(t.cubre === L.NO_REQUIERE ? 'No requiere reemplazo' : nc(t.cubre))}</span>${ed() ? `<button class="ibtn sm" data-a="descubrir" data-id="${a.id}" data-k="${t.keys}" aria-label="Quitar reemplazo">${ic('x')}</button>` : ''}</div>`;
@@ -111,6 +111,7 @@ function vHoy() {
       <div class="card kpi"><div class="kh"><span class="avatar ${sin ? 'amber' : 'green'}">${ic(sin ? 'alert' : 'check')}</span><span>Bloques<br>sin cubrir</span></div><div class="big">${sin}<sup class="${sin ? 'dn' : 'up'}">${r.cubiertos}/${r.afectados} cubiertos</sup></div><div class="bar"><i class="${sin ? 'pink' : 'green'}" style="width:${Math.round(p * 100)}%"></i></div></div>
       <div class="card kpi"><div class="kh"><span class="avatar blue">${ic('cal')}</span><span>Semana<br>de clases</span><a class="ibtn" href="#semana" aria-label="Ver semana">${ic('arrow')}</a></div><div class="big">${w && w.num ? w.num : '—'}<sup>${w ? `Semestre ${esc(w.semestre)}` : ''}</sup></div><div class="kf">${r.eventos.length} actividad${r.eventos.length === 1 ? '' : 'es'} hoy${L.cumplesEntre(f, f).length ? ' · 🎂 ' + L.cumplesEntre(f, f).length + ' cumpleaños' : ''}</div></div>
     </div>
+    ${cardSolicitudes()}
     ${P.bloqueHoy(f)}
     <div class="grid2w">
       <div class="card"><div class="ch"><h3>Ausencias y cobertura</h3>${r.afectados ? `<div class="dmini">${donut(p, sin ? 'var(--pink)' : 'var(--green)')}<b>${Math.round(p * 100)}%</b></div>` : ''}</div>
@@ -416,6 +417,42 @@ function licAnual(y) {
     <tfoot><tr><th>Total colegio</th><th>${sum('n')}</th><th>${sum('corridos')}</th><th>${sum('habiles')}</th><th></th></tr></tfoot></table><p class="muted sm">${filas.length} personas · ${con} con licencia médica en ${y}. Días corridos de cada licencia dentro del año; días hábiles = lunes a viernes.</p></div>`;
 }
 /** Días administrativos usados en el año por cada funcionario (días hábiles; ½ día cuenta 0,5). */
+// ============ SOLICITUDES DE PERMISO (desde la vista docente) ============
+const solPend = () => all('solicitudes').filter(x => x.estado === 'PENDIENTE').sort((a, b) => a.fecha.localeCompare(b.fecha));
+const perSol = x => `${L.fechaCorta(x.fecha)}${x.hasta && x.hasta !== x.fecha ? ' al ' + L.fechaCorta(x.hasta) : ''}${x.tipo === 'ADMIN_MEDIO' ? (x.jornada === 'TARDE' ? ' · tarde' : ' · mañana') : ''}`;
+function cardSolicitudes() {
+  const l = ed() ? solPend() : []; if (!l.length) return '';
+  return `<div class="card sol-card"><div class="ch"><h3>${ic('inbox')} Solicitudes de permiso <span class="tag amber">${l.length}</span></h3></div>${l.map(x => `<button class="sol-it" data-a="ver-sol" data-id="${esc(x.id)}"><b>${esc(nc(x.func_id || x.nombre))}</b><span>${esc(L.SOL_TIPOS[x.tipo] || x.tipo)} · ${esc(perSol(x))}</span><small>${Object.keys(L.materiales(x)).length} bloque(s) con material</small>${ic('right')}</button>`).join('')}</div>`;
+}
+/** Días administrativos ya usados en el año (ausencias registradas). */
+function usadosAdm(fid, y) {
+  let n = 0; const nom = L.norm((get('funcionarios', fid) || {}).nombre || '');
+  for (const a of all('ausencias')) if ((a.tipo === 'ADMINISTRATIVO' || a.tipo === 'ADMIN_MEDIO') && (a.func_id === fid || (!a.func_id && nom && L.norm(a.nombre) === nom)))
+    for (let f = a.fecha, h = a.hasta || a.fecha; f <= h; f = L.addDias(f, 1)) if (f.startsWith(y) && L.dow(f) <= 5) n += a.tipo === 'ADMIN_MEDIO' ? .5 : 1;
+  return n;
+}
+function mSolicitud(id) {
+  const x = get('solicitudes', id); if (!x) return; const m = L.materiales(x), y = x.fecha.slice(0, 4), us = usadosAdm(x.func_id, y), est = L.SOL_ESTADOS[x.estado] || L.SOL_ESTADOS.PENDIENTE;
+  const lista = L.tramosPeriodo(x.func_id, x.fecha, x.hasta, x.jornada), cruces = all('ausencias').filter(a => a.func_id === x.func_id && a.fecha <= (x.hasta || x.fecha) && (a.hasta || a.fecha) >= x.fecha);
+  const fila = ({ f, t, key }) => { const k = m[key] || {}; return `<div class="sol-b"><div><b>${esc(L.DIAS[L.dow(f)])} ${L.fechaCorta(f)} · ${t.ini}–${t.fin}</b><small>${esc(t.b.curso_id ? cursoCorto(t.b.curso_id) : t.b.detalle || '')} · ${esc(materia(t.b))}</small></div><div>${k.t ? `<p>${conEnlaces(k.t)}</p>` : ''}${(k.a || []).map(a => `<a class="chip sm" href="${esc(a.u)}" target="_blank" rel="noopener">${ic('doc')} ${esc(a.n)}</a>`).join('')}${k.l ? `<p>${conEnlaces(k.l)}</p>` : ''}${!k.t && !k.l && !(k.a || []).length ? '<span class="tag pink">Sin material</span>' : ''}</div></div>`; };
+  modal(`${L.SOL_TIPOS[x.tipo] || 'Solicitud'} · ${nc(x.func_id || x.nombre)}`, `
+    <div class="sel flat lic-ficha"><div class="stat"><b>${esc(perSol(x))}</b><small>Período</small></div><div class="stat"><b>${String(us).replace('.', ',')}</b><small>Administrativos usados ${y}</small></div><div class="stat"><b>${lista.length}</b><small>Bloques a cubrir</small></div><div class="stat"><span class="tag ${est[1]}">${est[0]}</span><small>${esc(x.creado || '')}</small></div></div>
+    ${x.motivo ? `<p><b>Motivo:</b> ${esc(x.motivo)}</p>` : ''}
+    ${cruces.length ? `<div class="alert">${ic('alert')}<div>Ya tiene registrado en esas fechas: ${cruces.map(a => `<b>${esc(L.AUS_TIPOS[a.tipo] || a.tipo)}</b> ${L.fechaCorta(a.fecha)}`).join(' · ')}.</div></div>` : ''}
+    <h4>Material para los reemplazos</h4>${lista.length ? lista.map(fila).join('') : '<p class="muted sm">No deja clases en ese período.</p>'}
+    ${x.estado === 'PENDIENTE' && ed() ? `<div class="fld"><label for="sol-resp">Respuesta para el docente (opcional)</label><input id="sol-resp" maxlength="200" placeholder="Ej.: aprobado, recuerda firmar el libro"></div>` : x.respuesta ? `<p><b>Respuesta:</b> ${esc(x.respuesta)}</p>` : ''}`,
+    x.estado === 'PENDIENTE' && ed() ? `<button class="btn" data-a="sol-rechazar" data-id="${esc(id)}">Rechazar</button><span class="grow"></span><button class="btn dark" data-a="sol-aprobar" data-id="${esc(id)}">${ic('check')} Aprobar y registrar</button>` : (x.aus_id && get('ausencias', x.aus_id) ? `<button class="btn" data-a="edit-aus" data-id="${esc(x.aus_id)}">Ver la ausencia</button>` : ''), 'wide');
+}
+function resolverSol(id, ok) {
+  const x = get('solicitudes', id); if (!x || x.estado !== 'PENDIENTE' || !ed()) return;
+  const resp = (($('#sol-resp') || {}).value || '').trim(), hoyH = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  if (!ok) { put('solicitudes', { ...x, estado: 'RECHAZADA', respuesta: resp || 'Rechazada por UTP', resuelto: hoyH }); cerrarModal(); return toast('Solicitud rechazada: el docente verá la respuesta', 'ok'); }
+  const m = L.materiales(x), cob = {}; for (const { key } of L.tramosPeriodo(x.func_id, x.fecha, x.hasta, x.jornada)) { const n = L.notaMaterial(m[key]); if (n) cob['n|' + key] = n; }
+  const aid = S.uid('AU'), fu = get('funcionarios', x.func_id) || {};
+  put('ausencias', { id: aid, fecha: x.fecha, hasta: x.hasta || '', func_id: x.func_id, nombre: fu.nombre || x.nombre, tipo: x.tipo, jornada: x.jornada || 'AMBAS', nota: [x.motivo, 'Solicitado desde la app'].filter(Boolean).join(' · '), cobertura: Object.keys(cob).length ? JSON.stringify(cob) : '' });
+  put('solicitudes', { ...x, estado: 'APROBADA', respuesta: resp, aus_id: aid, resuelto: hoyH });
+  cerrarModal(); irAus = x.fecha; toast('Aprobada y registrada como ausencia (con el material en cada bloque)', 'ok', ['Ir a ese día', 'ir-aus']);
+}
 function adminAnual(y) {
   const por = new Map(), ini = `${y}-01-01`, fin = `${y}-12-31`;
   for (const a of all('ausencias')) {
@@ -487,7 +524,7 @@ function vLic() {
   const dias = a => { if (TIPO_LIC(a) !== 'adm') return Math.round((L.pd(a.hasta || a.fecha) - L.pd(a.fecha)) / 864e5) + 1; // licencias: días corridos
     let n = 0; for (let f = a.fecha; f <= (a.hasta || a.fecha); f = L.addDias(f, 1)) if (L.dow(f) <= 5) n++; return n; }; // administrativos: días hábiles
   const mesTxt = (k, paso) => { const dt = new Date(Date.UTC(y, m + paso, 1)); return dt.toISOString().slice(0, 7); };
-  return head('Licencias y permisos', `${L.MESES[m]} ${y} · licencias médicas y días administrativos registrados`, ed() ? `<button class="btn dark" data-a="nueva-lic">${ic('plus')} Registrar ausencia</button>` : '') + secTabs() +
+  return head('Licencias y permisos', `${L.MESES[m]} ${y} · licencias médicas y días administrativos registrados`, ed() ? `<button class="btn dark" data-a="nueva-lic">${ic('plus')} Registrar ausencia</button>` : '') + secTabs() + cardSolicitudes() +
     `<div class="pills scroll"><div class="datenav"><button class="ibtn" data-a="lic-mes" data-v="${mesTxt(0, -1)}" aria-label="Mes anterior">${ic('left')}</button><button class="pill" data-a="lic-mes" data-v="${hoy.slice(0, 7)}">${L.MESES[m]}</button><button class="ibtn" data-a="lic-mes" data-v="${mesTxt(0, 1)}" aria-label="Mes siguiente">${ic('right')}</button></div><span class="sep"></span>
      ${[['LA', 'Licencias y administrativos'], ['lic', 'Licencias médicas'], ['adm', 'Administrativos'], ['TODAS', 'Todas las ausencias']].map(([k, n]) => `<button class="pill sm ${ui.licTipo === k ? 'on' : ''}" data-a="lic-tipo" data-v="${k}">${k === 'lic' || k === 'adm' ? `<span class="lic-dot ${k}"></span>` : ''}${n}</button>`).join('')}</div>
      <div class="card nopad"><div class="cal cal5">${g}</div></div>
@@ -561,10 +598,15 @@ function ocupacion(id) {
   return o;
 }
 function vEsp() {
-  const esp = all('espacios').filter(s => s.edificio === ui.edificio).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
-  return head('Espacios', 'Capacidad, encargado y ocupación por bloque de cada dependencia', adm() ? `<button class="btn dark" data-a="edit-esp" data-id="">${ic('plus')} Nuevo espacio</button>` : '') + secTabs() +
+  const esp = all('espacios').filter(s => s.edificio === ui.edificio).sort(L.porOrdenEsp);
+  const acc = adm() ? `<button class="btn ${ui.espOrd ? 'dark' : ''}" data-a="esp-ord">${ic(ui.espOrd ? 'check' : 'grid')} ${ui.espOrd ? 'Listo' : 'Ordenar'}</button><button class="btn dark" data-a="edit-esp" data-id="">${ic('plus')} Nuevo espacio</button>` : '';
+  if (ui.espOrd && adm()) return head('Espacios', 'Ordena los espacios como se recorren en el edificio: así es más fácil ubicarlos al pedir o reservar', acc) + secTabs() +
     `<div class="pills scroll">${Object.entries(L.EDIFICIOS).map(([k, n]) => `<button class="pill ${k === ui.edificio ? 'on' : ''}" data-a="edif" data-v="${k}">${n}<i>${all('espacios').filter(s => s.edificio === k).length}</i></button>`).join('')}</div>
-     <div class="grid3">${esp.map(s => { const o = ocupacion(s.id), n = Object.keys(o).length, p = Math.round(n / (L.BLOQUES.length * 5) * 100); return `<div class="card kpi esp" data-a="ver-esp" data-id="${esc(s.id)}"><div class="kh"><span class="avatar ${p > 60 ? 'pink' : p > 25 ? 'blue' : 'green'}">${ic('pin')}</span><span>${esc(s.nombre)}</span><span class="ibtn">${ic('arrow')}</span></div><div class="big">${p}%<sup>${n} bloques/sem.</sup></div><div class="bar"><i class="${p > 60 ? 'pink' : p > 25 ? 'blue' : 'green'}" style="width:${Math.max(p, 2)}%"></i></div><div class="kf">${s.capacidad ? 'Capacidad ' + esc(s.capacidad) + ' · ' : ''}${esc(nc(s.encargado) || 'Sin encargado')}</div></div>`; }).join('') || '<p class="muted">No hay espacios en este edificio.</p>'}</div>`;
+     <div class="card nopad"><p class="muted sm esp-ord-ayuda">Arrastra cada espacio (o usa las flechas) para dejarlos en el orden del recorrido: por piso, pasillo o ala. La ubicación es un texto corto que ven todos, p. ej. «2° piso, pasillo norte».</p>
+     <ol class="esp-ord">${esp.map((s, i) => `<li data-drop="esp:${esc(s.id)}"><span class="esp-h" data-drag="esp:${esc(s.id)}" title="Arrastrar">⋮⋮</span><b>${i + 1}</b><span class="grow"><strong>${esc(s.nombre)}</strong><input data-inline="1" data-c="esp-ubic" data-id="${esc(s.id)}" value="${esc(s.ubicacion || '')}" placeholder="Ubicación (opcional)" maxlength="60"></span><button class="ibtn sm" data-a="esp-mover" data-id="${esc(s.id)}" data-n="-1" aria-label="Subir" ${i ? '' : 'disabled'}>↑</button><button class="ibtn sm" data-a="esp-mover" data-id="${esc(s.id)}" data-n="1" aria-label="Bajar" ${i < esp.length - 1 ? '' : 'disabled'}>↓</button></li>`).join('')}</ol></div>`;
+  return head('Espacios', 'Capacidad, encargado y ocupación por bloque de cada dependencia', acc) + secTabs() +
+    `<div class="pills scroll">${Object.entries(L.EDIFICIOS).map(([k, n]) => `<button class="pill ${k === ui.edificio ? 'on' : ''}" data-a="edif" data-v="${k}">${n}<i>${all('espacios').filter(s => s.edificio === k).length}</i></button>`).join('')}</div>
+     <div class="grid3">${esp.map(s => { const o = ocupacion(s.id), n = Object.keys(o).length, p = Math.round(n / (L.BLOQUES.length * 5) * 100); return `<div class="card kpi esp" data-a="ver-esp" data-id="${esc(s.id)}"><div class="kh"><span class="avatar ${p > 60 ? 'pink' : p > 25 ? 'blue' : 'green'}">${ic('pin')}</span><span>${esc(s.nombre)}</span><span class="ibtn">${ic('arrow')}</span></div><div class="big">${p}%<sup>${n} bloques/sem.</sup></div><div class="bar"><i class="${p > 60 ? 'pink' : p > 25 ? 'blue' : 'green'}" style="width:${Math.max(p, 2)}%"></i></div><div class="kf">${s.ubicacion ? esc(s.ubicacion) + ' · ' : ''}${s.capacidad ? 'Capacidad ' + esc(s.capacidad) + ' · ' : ''}${esc(nc(s.encargado) || 'Sin encargado')}</div></div>`; }).join('') || '<p class="muted">No hay espacios en este edificio.</p>'}</div>`;
 }
 function mEspacio(id) {
   const s = get('espacios', id), o = ocupacion(id), l = lunes(); if (!s) return;
@@ -583,7 +625,7 @@ const ESQ = {
   cursos: { n: 'Cursos', cols: [['id', 'Curso'], ['ciclo', 'Ciclo'], ['profesor_jefe_id', 'Profesor/a jefe'], ['equipo_pie_ids', 'Dupla / equipo PIE']], idEdit: 1,
     f: () => [{ k: 'id', label: 'Nombre del curso', req: 1, w: 'half' }, { k: 'orden', label: 'Orden', type: 'number', w: 'half' }, { k: 'ciclo', label: 'Ciclo', type: 'select', options: L.CICLOS, w: 'half' }, { k: 'jornada', label: 'Jornada', type: 'select', options: [['MANANA', 'Mañana'], ['TARDE', 'Tarde']], w: 'half' }, { k: 'sala_id', label: 'Sala base', type: 'select', options: optEsp() }, { k: 'profesor_jefe_id', label: 'Profesor/a jefe', type: 'select', options: [['', '— Sin jefatura —']].concat(funcOrd().filter(x => /docente/i.test(x.estamento || '')).map(x => [x.id, nc(x.nombre)])) }, { k: 'equipo_pie', label: 'Dupla / equipo PIE (nombres separados por coma)', max: 300, hint: 'Cada nombre se enlaza con su ficha de la nómina al guardar' }] },
   espacios: { n: 'Espacios', cols: [['nombre', 'Espacio'], ['edificio', 'Edificio'], ['capacidad', 'Capacidad'], ['encargado', 'Encargado/a']], pre: 'SALA',
-    f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'tipo', label: 'Tipo', w: 'half' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable', list: 'dl-func' }, { k: 'reservable', label: 'Los docentes pueden pedir este espacio', type: 'check', texto: 'Se puede reservar desde la vista de docentes' }] },
+    f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'ubicacion', label: 'Ubicación', ph: 'Ej.: 2° piso, pasillo norte', w: 'half' }, { k: 'orden', label: 'Orden en el edificio', type: 'number', w: 'half', hint: 'También se puede ordenar arrastrando en Espacios → Ordenar' }, { k: 'tipo', label: 'Tipo', w: 'half' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable', list: 'dl-func' }, { k: 'reservable', label: 'Los docentes pueden pedir este espacio', type: 'check', texto: 'Se puede reservar desde la vista de docentes' }] },
   matriz: { n: 'Matriz fija', cols: [['titulo', 'Actividad'], ['categoria', 'Categoría'], ['dia', 'Día'], ['ini', 'Inicio'], ['fin', 'Fin']], pre: 'REC',
     f: () => [{ k: 'titulo', label: 'Actividad', req: 1 }, { k: 'categoria', label: 'Categoría', type: 'select', options: Object.entries(L.MATRIZ_CAT) }, { k: 'dia', label: 'Día', type: 'select', options: [1, 2, 3, 4, 5].map(d => [d, L.DIAS[d]]), w: 'third' }, { k: 'ini', label: 'Inicio', type: 'time', w: 'third' }, { k: 'fin', label: 'Fin', type: 'time', w: 'third' }, { k: 'grupo', label: 'Ciclo / departamento', w: 'half' }, { k: 'sala_id', label: 'Espacio', type: 'select', options: optEsp(), w: 'half' }, { k: 'participantes', label: 'Participantes', type: 'textarea' }] },
   cumpleanos: { n: 'Cumpleaños', cols: [['nombre', 'Nombre'], ['dia', 'Día'], ['_mes', 'Mes']], pre: 'CU',
@@ -591,7 +633,7 @@ const ESQ = {
   semanas: { n: 'Semanas lectivas', cols: [['_num', 'N°'], ['inicio', 'Inicio'], ['fin', 'Término'], ['tipo', 'Tipo'], ['semestre', 'Sem.'], ['etiqueta', 'Etiqueta']], pre: 'W',
     f: () => [{ k: 'inicio', label: 'Lunes de inicio', type: 'date', req: 1, w: 'half' }, { k: 'tipo', label: 'Tipo', type: 'select', options: [['LECTIVA', 'Semana lectiva (cuenta)'], ['RECESO', 'Receso / no lectiva (no cuenta)']], w: 'half' }, { k: 'semestre', label: 'Semestre', type: 'select', options: [1, 2], w: 'half' }, { k: 'etiqueta', label: 'Etiqueta (recesos)', w: 'half' }] }
 };
-function optEsp() { return [['', '— Sin espacio —']].concat(Object.entries(L.EDIFICIOS).map(([k, n]) => ({ group: n, items: all('espacios').filter(s => s.edificio === k).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true })).map(s => [s.id, s.nombre]) }))); }
+function optEsp() { return [['', '— Sin espacio —']].concat(Object.entries(L.EDIFICIOS).map(([k, n]) => ({ group: n, items: all('espacios').filter(s => s.edificio === k).sort(L.porOrdenEsp).map(s => [s.id, s.nombre]) }))); }
 function vCfg() {
   const tabs = `<div class="pills scroll"><button class="pill ${ui.cfg === 'datos' ? 'on' : ''}" data-a="cfg" data-v="datos">Datos y conexión</button>${Object.entries(ESQ).map(([k, e]) => `<button class="pill ${ui.cfg === k ? 'on' : ''}" data-a="cfg" data-v="${k}">${e.n}<i>${all(k).length}</i></button>`).join('')}</div>`;
   if (ui.cfg === 'datos') {
@@ -885,7 +927,7 @@ const A = {
   'parte-img': async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': parteImagen(mEnvio.o.datos).then(pngDe) })]); toast('Imagen copiada: pégala en el correo', 'ok'); } catch { toast('Este navegador no permite copiar imágenes aquí: usa «Descargar imagen» y adjúntala', 'err'); } }, boletin: () => mEnvio('Boletín semanal', boletin(lunes())),
   'copiar-txt': () => copiar(mEnvio.o.texto), 'copiar-html': () => copiar(mEnvio.o.texto, mEnvio.o.html),
   mes: el => ui.mes = el.dataset.m, area: el => ui.area = el.dataset.v, htab: el => ui.hTab = el.dataset.v, ciclo: el => { ui.ciclo = el.dataset.v; ui.curso = ''; }, curso: el => ui.curso = el.dataset.v,
-  'ver-curso': el => { ui.curso = el.dataset.id; ui.hTab = 'curso'; }, sabdia: el => ui.sabDia = +el.dataset.v, sabj: el => ui.sabJ = el.dataset.v, edif: el => ui.edificio = el.dataset.v, cfg: el => { ui.cfg = el.dataset.v; ui.q = ''; },
+  'ver-curso': el => { ui.curso = el.dataset.id; ui.hTab = 'curso'; }, sabdia: el => ui.sabDia = +el.dataset.v, sabj: el => ui.sabJ = el.dataset.v, edif: el => ui.edificio = el.dataset.v, 'esp-ord': () => { ui.espOrd = !ui.espOrd; }, 'ver-sol': el => mSolicitud(el.dataset.id), 'sol-aprobar': el => resolverSol(el.dataset.id, true), 'sol-rechazar': el => resolverSol(el.dataset.id, false), 'esp-mover': el => moverEsp(el.dataset.id, '', +el.dataset.n), cfg: el => { ui.cfg = el.dataset.v; ui.q = ''; },
   exportar: () => exportarLibro().catch(e => toast(e.message, 'err')), sync: () => S.sincronizar(), 'recargar-todo': () => { S.recargarTodo(); toast('Descargando la Hoja completa…'); }, relogin: () => { $('#login').hidden = false; },
   salir: el => { if (!el.dataset.ok) { el.dataset.ok = 1; el.textContent = '¿Seguro? Toca de nuevo'; return; } S.cerrarSesion(true); },
   'ver-accesos': async () => { ui.acc = 'cargando'; pedir(); ui.acc = (await S.cargarAccesos()) || 'error'; pedir(); },
@@ -903,7 +945,8 @@ document.addEventListener('change', e => {
   if (c === 'sem') { const w = L.semanaDe(lunes()); if (w && ed()) { const { num, ...row } = w; put('semanas', { ...row, [el.dataset.k]: el.value.trim() }); toast('Guardado', 'ok'); } }
   else if (c === 'func') { ui.func = el.value; pedir(); }
   else if (c === 'ver-como') { ui.verComo = el.value; pedir(); }
-  else if (el.dataset && el.dataset.pe) { if (D.alEscribir(el)) pedir(); }
+  else if (c === 'esp-ubic') { const x = get('espacios', el.dataset.id); if (x && adm() && (x.ubicacion || '') !== el.value.trim()) { put('espacios', { ...x, ubicacion: el.value.trim() }); toast('Ubicación guardada', 'ok'); } }
+  else if (el.dataset && (el.dataset.pe || el.dataset.sp || el.dataset.spm || el.dataset.spf)) { if (D.alEscribir(el)) pedir(); }
   else if (P.cambioPlan(el)) pedir();
   else if (c === 'ev-sec') { const e = get('eventos', el.dataset.id); if (e && ed()) { put('eventos', { ...e, seccion: el.value }); toast('Movido a ' + L.SECCIONES[el.value].toLowerCase(), 'ok'); } }
   else if (c === 'import') { const file = el.files[0]; if (!file) return; if (file.size > 15e6) return toast('Archivo demasiado grande', 'err'); toast('Importando…'); importarArchivo(file).then(m => { toast(m, 'ok'); pedir(); }).catch(err => toast(err.message || 'No se pudo importar', 'err')); el.value = ''; }
@@ -913,7 +956,7 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset && el.dataset.c === 'q') { ui.q = el.value; const p = el.selectionStart; delete el.dataset.inline; render(); const n = $('[data-c=q]'); n.focus(); n.setSelectionRange(p, p); }
-  if (el.dataset && el.dataset.pe) D.alEscribir(el);
+  if (el.dataset && (el.dataset.pe || el.dataset.spm || el.dataset.sp === 'motivo')) D.alEscribir(el);
   if (el.closest('[data-form=aus]') && el.name === 'nombre') previaAusencia();
   if (el.closest('[data-form=aus]') && ['dias', 'fecha', 'hasta'].includes(el.name)) { // período: días corridos ⇄ fecha de término
     const f = el.closest('form'), de = f.querySelector('[name=fecha]').value, ha = f.querySelector('[name=hasta]'), di = f.querySelector('[name=dias]');
@@ -930,7 +973,15 @@ initDrag((src, dst) => {
   const [k, id] = src.split(':'), d = dst.split(':');
   if (k === 'ev' && ed()) { const e = get('eventos', id); if (!e) return; if (d[0] === 'dia' && e.fecha !== d[1]) { put('eventos', { ...e, fecha: d[1] }); toast(`Movido al ${L.fechaCorta(d[1])}`, 'ok'); } else if (d[0] === 'sec') { const act = L.seccionDe(e), sec = L.barraDe(act) === d[2] ? act : d[2]; if (e.fecha !== d[1] || sec !== act) { put('eventos', { ...e, fecha: d[1], seccion: sec }); toast(`Movido a ${L.DIAS[L.dow(d[1])].toLowerCase()} · ${L.SECCIONES[sec].toLowerCase()}`, 'ok'); } } }
   else if ((k === 'hc' || k === 'hf') && d[0] === k) swap(k, src, dst);
+  else if (k === 'esp' && d[0] === 'esp' && adm()) moverEsp(id, d[1]);
 });
+/** Reordena un espacio dentro de su edificio (a la posición de `destino`, o un paso con `paso`) y renumera 10, 20, 30… */
+function moverEsp(id, destino, paso) {
+  const s0 = get('espacios', id); if (!s0) return; const l = all('espacios').filter(s => s.edificio === s0.edificio).sort(L.porOrdenEsp), i = l.indexOf(s0);
+  const j = paso ? Math.max(0, Math.min(l.length - 1, i + paso)) : l.findIndex(s => s.id === destino); if (j < 0 || j === i) return;
+  l.splice(i, 1); l.splice(j, 0, s0);
+  l.forEach((s, n) => { if (String(s.orden) !== String((n + 1) * 10)) put('espacios', { ...s, orden: String((n + 1) * 10) }); });
+}
 
 // ============ arranque ============
 function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = S.esDocente() ? (DOC_RUTAS.includes(h) ? h : 'mi-dia') : (VISTAS.some(v => v[0] === h) || DOC_RUTAS.includes(h) || h === 'config' || h === 'plan' ? h : 'hoy'); cerrarModal(); render(); window.scrollTo(0, 0); }

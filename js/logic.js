@@ -22,7 +22,7 @@ export const TIPOS = {
 };
 export const AUS_TIPOS = {
   LICENCIA: 'Licencia médica', ADMINISTRATIVO: 'Día administrativo', ADMIN_MEDIO: '½ día administrativo',
-  SALIDA_CAMPEONATO: 'Salida pedagógica / Campeonato / Ensayo', CAPACITACION: 'Capacitación'
+  SALIDA_CAMPEONATO: 'Salida pedagógica / Campeonato / Ensayo', CAPACITACION: 'Capacitación', PERMISO: 'Otro permiso'
 };
 export const AREAS = { UTP: 'blue', PIE: 'violet', Convivencia: 'green', Direccion: 'pink', ACLE: 'amber' };
 export const CICLOS = ['Ed. Parvularia', '1° Ciclo Básico', '2° Ciclo Básico', 'Enseñanza Media'];
@@ -123,6 +123,19 @@ export function cursosDelPeriodo(a) {
   }
   return [...m.values()];
 }
+/** Tramos de clases que deja una persona en un período (para pedir el material de cada uno): [{ f, t, key }]. */
+export function tramosPeriodo(func_id, fecha, hasta, jornada) {
+  const out = []; if (!func_id || !fecha) return out;
+  const fin = hasta && hasta >= fecha ? hasta : fecha;
+  for (let f = fecha, n = 0; f <= fin && n < 62; f = addDias(f, 1), n++) if (dow(f) <= 5) for (const t of tramos({ func_id, fecha, hasta: fin, jornada: jornada || 'AMBAS' }, f)) out.push({ f, t, key: t.xs[0].key });
+  return out;
+}
+// Solicitudes de permiso que hacen los docentes desde su vista (UTP las aprueba y se convierten en ausencias).
+export const SOL_TIPOS = { ADMINISTRATIVO: 'Día administrativo', ADMIN_MEDIO: '½ día administrativo', PERMISO: 'Otro permiso' };
+export const SOL_ESTADOS = { PENDIENTE: ['Pendiente', 'amber'], APROBADA: ['Aprobada', 'green'], RECHAZADA: ['Rechazada', 'pink'] };
+export function materiales(s) { try { return s && s.materiales ? JSON.parse(s.materiales) : {}; } catch { return {}; } }
+/** Texto de la nota de un bloque a partir del material entregado: indicaciones y enlaces. */
+export const notaMaterial = m => m ? ['Material: ' + (String(m.t || '').trim() || 'ver archivo'), ...(m.a || []).map(x => `${x.n}: ${x.u}`), m.l ? m.l : ''].filter(Boolean).join(' · ') : '';
 // ---------- cursos sin clases (salidas, cierre anticipado de año, etc.) ----------
 /** ¿El curso no tiene clases ese día y a esa hora? (tabla suspensiones: fecha, hasta, cursos "4° MEDIO A,4° MEDIO B", jornada, motivo) */
 export function suspensionesDe(fecha) { return all('suspensiones').filter(x => x.fecha <= fecha && fecha <= (x.hasta || x.fecha)); }
@@ -144,7 +157,9 @@ export function tramos(a, fecha) {
 }
 // ---------- espacios: ocupación y reservas ----------
 /** Espacios que los docentes pueden pedir (columna `reservable` = SI en 05_Espacios). */
-export const espaciosReservables = () => all('espacios').filter(e => e.reservable === 'SI');
+export const espaciosReservables = () => all('espacios').filter(e => e.reservable === 'SI').sort(porOrdenEsp);
+/** Orden de los espacios: el que define UTP (columna `orden`, p. ej. el recorrido por el edificio) y luego por nombre. */
+export const porOrdenEsp = (a, b) => ((a.orden === '' || a.orden == null ? 1e4 : +a.orden) - (b.orden === '' || b.orden == null ? 1e4 : +b.orden)) || String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true });
 /** Lo que ocupa un espacio en una fecha: clases con ese espacio, actividades permanentes, reservas y eventos con hora. [{ a, b, txt, tipo }] */
 export function ocupacionEspacio(espacio, fecha, opt = {}) {
   const out = [], d = dow(fecha); if (d > 5) return out;

@@ -10,7 +10,8 @@
 // Pestaña de la Hoja para cada tabla (mismos nombres que la base unificada .xlsx).
 var HOJAS = { semanas: '01_Semanas_Clases', eventos: '02_Eventos_Calendario', ausencias: '03_Ausencias_Reemplazos', funcionarios: '04_Funcionarios',
   espacios: '05_Espacios_Edificios', cursos: '06_Cursos', matriz: '07_Matriz_Fija_Semanal', bloques: '08_Bloques_Docentes', cumpleanos: '09_Cumpleanos',
-  proyectos: '10_Proyectos', tareas: '11_Tareas', reservas: '12_Reservas', suspensiones: '13_Cursos_Sin_Clases' };
+  proyectos: '10_Proyectos', tareas: '11_Tareas', reservas: '12_Reservas', suspensiones: '13_Cursos_Sin_Clases',
+  solicitudes: '14_Solicitudes' };
 var MARGEN_EXTERNO = 10000; // ms: diferencia mínima para considerar que alguien editó la hoja fuera de la app
 var TABLAS = {
   semanas: ['id', 'inicio', 'fin', 'tipo', 'semestre', 'etiqueta'],
@@ -18,18 +19,20 @@ var TABLAS = {
   ausencias: ['id', 'fecha', 'hasta', 'func_id', 'nombre', 'tipo', 'jornada', 'nota', 'cobertura'],
   funcionarios: ['id', 'nombre', 'estamento', 'departamento', 'cargo', 'jefatura', 'horas_contrato', 'horas_lectivas', 'horas_no_lectivas', 'email', 'cubre_ciclos'],
   cursos: ['id', 'orden', 'ciclo', 'jornada', 'sala_id', 'profesor_jefe', 'equipo_pie', 'profesor_jefe_id', 'equipo_pie_ids'],
-  espacios: ['id', 'nombre', 'edificio', 'tipo', 'capacidad', 'encargado', 'reservable'],
+  espacios: ['id', 'nombre', 'edificio', 'tipo', 'capacidad', 'encargado', 'reservable', 'orden', 'ubicacion'],
   bloques: ['id', 'func_id', 'dia', 'ini', 'fin', 'tipo', 'curso_id', 'detalle', 'sala_id'],
   matriz: ['id', 'categoria', 'dia', 'ini', 'fin', 'titulo', 'grupo', 'sala_id', 'participantes', 'participantes_ids'],
   cumpleanos: ['id', 'nombre', 'dia', 'mes', 'func_id'],
   proyectos: ['id', 'area', 'nombre', 'responsable', 'estado', 'doc_url', 'orden'],
   tareas: ['id', 'proyecto_id', 'titulo', 'responsable', 'inicio', 'fin', 'hito', 'estado', 'duracion_min', 'agendada', 'evento_id', 'nota'],
   reservas: ['id', 'fecha', 'ini', 'fin', 'espacio_id', 'curso_id', 'grupo', 'func_id', 'responsable', 'asignatura', 'actividad', 'recursos', 'lugar_original', 'origen'],
-  suspensiones: ['id', 'fecha', 'hasta', 'cursos', 'jornada', 'motivo']
+  suspensiones: ['id', 'fecha', 'hasta', 'cursos', 'jornada', 'motivo'],
+  // Solicitudes de permiso de los docentes (administrativos) con el material para cada bloque que se debe cubrir.
+  solicitudes: ['id', 'func_id', 'nombre', 'tipo', 'fecha', 'hasta', 'jornada', 'motivo', 'materiales', 'estado', 'respuesta', 'aus_id', 'creado', 'resuelto']
 };
 var META = ['_rev', '_del', '_por'];
 var SOLO_ADMIN = { funcionarios: 1, cursos: 1, espacios: 1, bloques: 1, matriz: 1, semanas: 1 };
-var MAX_OPS = 1500, MAX_CELDA = 4000;
+var MAX_OPS = 1500, MAX_CELDA = 30000; // celdas de hasta 30 000 caracteres (Sheets admite 50 000): coberturas y materiales en JSON
 // Datos que reciben los docentes: sin planeación interna, sin correos ni horas de contrato, y de las ausencias solo el reemplazo que les toca (sin motivo).
 var DOCENTE_NO = { proyectos: 1, tareas: 1 };
 var DOCENTE_COLS = { funcionarios: ['id', 'nombre', 'estamento', 'departamento', 'cargo'], ausencias: ['id', 'fecha', 'hasta', 'func_id', 'jornada', 'cobertura'] };
@@ -169,8 +172,9 @@ function procesar_(req, u) {
   if (ops.length && u.role === 'docente') { // docentes: solo sus propias reservas de espacios
     if (!u.func_id) return { ok: false, code: 403, error: 'Tu cuenta aún no está vinculada a la nómina. Pide a UTP que agregue tu correo.' };
     if (ops.length > 10) return { ok: false, code: 413, error: 'Demasiados cambios en una sola petición.' };
-    for (var d = 0; d < ops.length; d++) if (ops[d].t !== 'reservas') return { ok: false, code: 403, error: 'Tu cuenta solo puede pedir espacios.' };
+    for (var d = 0; d < ops.length; d++) if (ops[d].t !== 'reservas' && ops[d].t !== 'solicitudes') return { ok: false, code: 403, error: 'Tu cuenta solo puede pedir espacios y solicitar permisos.' };
   }
+  if (req.subir) return subirArchivo_(req.subir, u);
   for (var i = 0; i < ops.length; i++) {
     if (!TABLAS[ops[i].t] || typeof ops[i].id !== 'string' || !ops[i].id) return { ok: false, code: 400, error: 'Operación inválida.' };
     if (SOLO_ADMIN[ops[i].t] && u.role !== 'admin' && !(ops[i].t === 'semanas' && !ops[i].del))
@@ -179,7 +183,7 @@ function procesar_(req, u) {
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    var bad = validarReservas_(ops, u); if (bad) return bad;
+    var bad = validarReservas_(ops, u) || validarSolicitudes_(ops, u); if (bad) return bad;
     return sincronizar_(ops, Number(req.since) || 0, u);
   }
   finally { lock.releaseLock(); }
@@ -213,6 +217,37 @@ function validarReservas_(ops, u) {
       return { ok: false, code: 409, error: 'Ese espacio ya está reservado de ' + Math.floor(y.a / 60) + ':' + ('0' + y.a % 60).slice(-2) + ' a ' + Math.floor(y.b / 60) + ':' + ('0' + y.b % 60).slice(-2) + (y.quien ? ' (' + y.quien + ')' : '') + '. Elige otro horario.' }; }
   }
   return null;
+}
+
+/** Solicitudes: el docente solo crea, edita o retira las suyas mientras estén pendientes; nunca puede aprobarlas. */
+function validarSolicitudes_(ops, u) {
+  if (u.role !== 'docente') return null;
+  var ss = ops.filter(function (o) { return o.t === 'solicitudes'; }); if (!ss.length) return null;
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJAS.solicitudes), ex = {};
+  if (sh && sh.getLastRow() > 1) { var vals = sh.getDataRange().getDisplayValues(), col = {}; vals[0].forEach(function (x, i) { col[x] = i; });
+    for (var r = 1; r < vals.length; r++) if (vals[r][col.id]) ex[vals[r][col.id]] = { fid: vals[r][col.func_id], estado: vals[r][col.estado] }; }
+  for (var i = 0; i < ss.length; i++) {
+    var o = ss[i], viejo = ex[o.id];
+    if (viejo && viejo.fid !== u.func_id) return { ok: false, code: 403, error: 'Solo puedes modificar tus propias solicitudes.' };
+    if (viejo && viejo.estado && viejo.estado !== 'PENDIENTE') return { ok: false, code: 409, error: 'Esa solicitud ya fue revisada por UTP: no se puede cambiar.' };
+    if (!o.del) { var w = o.row || {}; w.func_id = u.func_id; w.estado = 'PENDIENTE'; w.respuesta = ''; w.aus_id = ''; w.resuelto = ''; o.row = w;
+      if (!/^\d{4}-\d\d-\d\d$/.test(String(w.fecha || ''))) return { ok: false, code: 400, error: 'La solicitud necesita una fecha válida.' }; }
+  }
+  return null;
+}
+
+/** Material para los reemplazos: guarda el archivo en la carpeta «SIG-UTP Materiales» (junto a la Hoja) y devuelve su enlace. */
+var MAX_ARCHIVO = 10 * 1024 * 1024, CARPETA_MATERIALES = 'SIG-UTP Materiales';
+function subirArchivo_(a, u) {
+  if (u.role === 'lector' || (u.role === 'docente' && !u.func_id)) return { ok: false, code: 403, error: 'Tu cuenta no puede subir archivos.' };
+  var nombre = String(a.nombre || 'material').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120), datos = String(a.datos || '');
+  if (!datos || datos.length > MAX_ARCHIVO * 1.4) return { ok: false, code: 413, error: 'El archivo supera los 10 MB.' };
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), ps = DriveApp.getFileById(ss.getId()).getParents(), padre = ps.hasNext() ? ps.next() : DriveApp.getRootFolder();
+  var it = padre.getFoldersByName(CARPETA_MATERIALES), dir = it.hasNext() ? it.next() : padre.createFolder(CARPETA_MATERIALES);
+  var blob = Utilities.newBlob(Utilities.base64Decode(datos), String(a.tipo || 'application/octet-stream'), (u.func_id ? u.func_id + ' · ' : '') + nombre);
+  var f = dir.createFile(blob);
+  try { f.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e2) { } }
+  return { ok: true, archivo: { nombre: nombre, url: f.getUrl() } };
 }
 
 function sincronizar_(ops, since, u) {
@@ -262,6 +297,7 @@ function sincronizar_(ops, since, u) {
       if (rr <= desde || !vals[k][col.id]) continue;
       var obj = {}, cols = u.role === 'docente' && DOCENTE_COLS[t] ? DOCENTE_COLS[t] : TABLAS[t];
       cols.forEach(function (c) { var v = vals[k][col[c]]; if (v !== '' && v != null) obj[c] = v.charAt(0) === "'" ? v.slice(1) : v; });
+      if (u.role === 'docente' && t === 'solicitudes' && vals[k][col.func_id] !== u.func_id) continue; // solo las propias
       if (u.role === 'docente' && t === 'ausencias' && String(vals[k][col.cobertura] || '').indexOf(':"' + u.func_id + '"') < 0) { // solo los reemplazos que le tocan a esta persona
         if (since > 0) out.push({ id: obj.id, _del: 1 }); continue; }
       if (vals[k][col._del]) { if (since === 0) continue; obj._del = 1; }

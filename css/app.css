@@ -402,3 +402,37 @@ h4.cob-g.g-celeste { color: #0b5d75; }
 .rp-op:has(input:checked) { border-color: var(--navy); background: var(--soft); }
 .rp-viejas { margin: 0 0 12px; } .rp-viejas .chk { margin-top: 8px; }
 .aus-ayuda { grid-column: 1 / -1; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--soft); color: var(--mut); font-size: 13px; line-height: 1.45; }
+/* Espacios: orden del recorrido por el edificio */
+.esp-ord-ayuda { margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.esp-ord { list-style: none; margin: 0; padding: 6px 10px 10px; }
+.esp-ord li { display: flex; align-items: center; gap: 10px; padding: 8px 8px; border-bottom: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.esp-ord li:last-child { border-bottom: 0; }
+.esp-ord li > b { width: 26px; text-align: right; color: var(--mut); font-variant-numeric: tabular-nums; }
+.esp-ord .grow { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.esp-ord strong { color: var(--ink); font-weight: 600; min-width: 140px; }
+.esp-ord input { flex: 1; min-width: 160px; max-width: 320px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 13.5px; background: var(--soft); min-height: 0; }
+.esp-ord .esp-h { cursor: grab; color: var(--mut); padding: 6px 4px; touch-action: none; user-select: none; letter-spacing: -2px; }
+.esp-ord li.dropover { outline: 2px dashed var(--blue); }
+.pe-ubic { margin: -4px 0 12px; display: flex; align-items: center; gap: 6px; }
+/* Solicitudes de permiso (docente → UTP) */
+.sol-card .ch h3 { display: flex; align-items: center; gap: 8px; }
+.sol-it { display: grid; grid-template-columns: minmax(140px, 1.2fr) 2fr auto auto; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); font: inherit; color: var(--text); cursor: pointer; margin-top: 8px; transition: border-color .15s, background .15s; }
+.sol-it:hover { border-color: var(--navy); background: var(--soft); } .sol-it b { color: var(--ink); } .sol-it small { color: var(--mut); }
+@media (max-width: 760px) { .sol-it { grid-template-columns: 1fr auto; } .sol-it span, .sol-it small { grid-column: 1; } .sol-it .ic { grid-row: 1 / span 3; grid-column: 2; } }
+.sol-b { display: grid; grid-template-columns: minmax(170px, 1fr) 2fr; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.sol-b small { display: block; color: var(--mut); font-size: 13px; } .sol-b p { margin: 0 0 6px; } .sol-b .chip { margin: 0 6px 6px 0; text-decoration: none; }
+@media (max-width: 640px) { .sol-b { grid-template-columns: 1fr; gap: 6px; } }
+.sp-form .form { margin-bottom: 6px; }
+.sp-h4 { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; }
+.sp-b { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-top: 10px; background: var(--card); transition: border-color .2s, background .2s; }
+.sp-b.ok { border-color: #b9e3c4; background: #f6fcf8; }
+.sp-bh { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; } .sp-bh small { display: block; color: var(--mut); font-size: 13px; }
+.sp-n { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; margin-top: 1px; }
+.sp-b.ok .sp-n { background: var(--green); border-color: var(--green); color: #fff; } .sp-n .ic svg { width: 13px; height: 13px; }
+.sp-b textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 14px; background: #fff; resize: vertical; min-height: 60px; }
+.sp-arch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.sp-arch .chip a { color: inherit; text-decoration: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-arch .lnk { border: 0; background: none; cursor: pointer; color: var(--mut); padding: 0 2px; }
+.sp-up { cursor: pointer; } .sp-link { flex: 1; min-width: 200px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 13.5px; background: var(--soft); min-height: 0; }
+.sp-form [data-falta] { opacity: .6; }
+.dc-nota a, .nota-t a, .sol-b a { color: var(--blue); word-break: break-all; }

@@ -1,6 +1,6 @@
 // Almacén de datos: persistencia local inmediata (RF-5.3) + sincronización por filas con Google Sheets.
 const CFG = window.SIG_CONFIG || {};
-export const TABLES = ['semanas', 'eventos', 'ausencias', 'funcionarios', 'cursos', 'espacios', 'bloques', 'matriz', 'cumpleanos', 'proyectos', 'tareas', 'reservas', 'suspensiones'];
+export const TABLES = ['semanas', 'eventos', 'ausencias', 'funcionarios', 'cursos', 'espacios', 'bloques', 'matriz', 'cumpleanos', 'proyectos', 'tareas', 'reservas', 'suspensiones', 'solicitudes'];
 // Dos formas de conectarse a la Hoja de Google:
 //  · App servida por el propio Apps Script (google.script.run): Google identifica la cuenta del colegio; no requiere Google Cloud.
 //  · App en GitHub Pages + API_URL y GOOGLE_CLIENT_ID (requiere un ID de cliente OAuth en Google Cloud).
@@ -35,8 +35,8 @@ export const all = t => db[t] || [];
 export const get = (t, id) => (id == null || id === '') ? undefined : index(t).get(id);
 export const puedeEditar = () => estado.rol === 'admin' || estado.rol === 'editor';
 export const esDocente = () => estado.rol === 'docente';
-// Los docentes solo pueden escribir reservas de espacios (el servidor lo vuelve a verificar y fuerza que sean suyas).
-const puede = t => puedeEditar() || (t === 'reservas' && estado.rol === 'docente');
+// Los docentes solo pueden escribir reservas de espacios y sus solicitudes de permiso (el servidor lo vuelve a verificar y fuerza que sean suyas).
+const puede = t => puedeEditar() || ((t === 'reservas' || t === 'solicitudes') && estado.rol === 'docente');
 export const esAdmin = () => estado.rol === 'admin';
 export function uid(p) { const a = new Uint8Array(6); crypto.getRandomValues(a); return p + '-' + Date.now().toString(36) + Array.from(a, x => x.toString(16).padStart(2, '0')).join('').slice(0, 6); }
 
@@ -132,6 +132,18 @@ export async function sincronizar() {
     estado.sync = 'ok'; estado.error = ''; estado.ultima = Date.now();
   } catch (e) { estado.sync = navigator.onLine ? 'error' : 'offline'; estado.error = 'Sin conexión con la nube. Los cambios quedan guardados en este dispositivo.'; }
   finally { syncing = false; emit(); if (nube) { clearTimeout(timer); timer = setTimeout(sincronizar, outbox.length ? 5000 : 40000); } }
+}
+/** Sube un archivo (material para los reemplazos) a la carpeta de Drive del colegio. Devuelve { nombre, url } o lanza un error. */
+export async function subirArchivo(file) {
+  if (!nube) throw new Error('Para subir archivos hay que estar conectado a la Hoja de Google. Pega un enlace en su lugar.');
+  if (file.size > 10 * 1024 * 1024) throw new Error('El archivo supera los 10 MB. Súbelo a Drive y pega el enlace.');
+  if (!navigator.onLine) throw new Error('Sin conexión: no se puede subir el archivo ahora.');
+  const datos = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('No se pudo leer el archivo.')); r.readAsDataURL(file); });
+  const cuerpo = { since: rev, ops: [], subir: { nombre: file.name, tipo: file.type, datos } };
+  const j = modoGAS ? await llamarGAS(JSON.stringify(cuerpo))
+    : await (await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token, ...cuerpo }), redirect: 'follow' })).json();
+  if (!j.ok) throw new Error(j.error || 'No se pudo subir el archivo.');
+  return j.archivo;
 }
 /** Descarga completa desde la nube (lo pendiente de subir se conserva y se envía). */
 export function recargarTodo() { rev = 0; ls.set('rev', 0); return sincronizar(); }
