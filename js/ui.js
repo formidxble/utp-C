@@ -55,7 +55,7 @@ export function initDrag(onDrop) {
   const fin = () => { vy = 0; ult = null; if (st) clearTimeout(st.t); if (ghost) ghost.remove(); if (over) over.classList.remove('dropover'); if (st && st.el) st.el.classList.remove('dragging'); document.body.classList.remove('arrastrando'); st = ghost = over = null; };
   const start = () => {
     st.active = true; st.el.classList.add('dragging'); document.body.classList.add('arrastrando');
-    ghost = st.el.cloneNode(true); ghost.classList.add('ghost'); ghost.style.width = st.el.offsetWidth + 'px'; document.body.appendChild(ghost); pos(st.x, st.y);
+    ghost = st.el.cloneNode(true); ghost.classList.add('drag-ghost'); ghost.style.width = st.el.offsetWidth + 'px'; document.body.appendChild(ghost); pos(st.x, st.y);
     if (st.touch && navigator.vibrate) navigator.vibrate(12);
   };
   const pos = (x, y) => { ghost.style.transform = `translate(${x + 10}px,${y + 10}px)`; };

@@ -69,9 +69,9 @@ const navFecha = (paso, lbl) => `<div class="datenav"><button class="ibtn" data-
 
 // ============ HOY (contingencia) ============
 function donut(p, c1) { const r = 52, C = 2 * Math.PI * r; return `<svg viewBox="0 0 130 130" class="donut"><circle cx="65" cy="65" r="${r}" class="trk"/><circle cx="65" cy="65" r="${r}" stroke="${c1}" stroke-dasharray="${(C * p).toFixed(1)} ${C}" transform="rotate(-90 65 65)" class="arc"/></svg>`; }
-const marcas = p => `${p.ensena ? '<span class="dot-ens" title="Le hace clases a este curso"></span>' : ''}${p.liberado ? '<small class="lib">curso sin clases</small>' : ''}`;
+const marcas = p => `${p.ensena ? '<span class="dot-ens" title="Le hace clases a este curso"></span>' : ''}${p.liberado ? '<small class="lib">curso sin clases</small>' : ''}${p.pieCurso ? `<small class="lib">PIE del curso · ${esc(p.donde)}</small>` : ''}`;
 const chipCand = (p, a, k, largo) => `<button class="chip ${L.GRUPOS[p.grupo].k}" data-a="cubrir" data-id="${a.id}" data-k="${k}" data-n="${esc(p.nombre)}" title="${esc(L.GRUPOS[p.grupo].d)}${p.ensena ? ' · le hace clases a este curso' : ''} · ${p.n} reemplazo${p.n === 1 ? '' : 's'} este mes">${marcas(p)}${esc(nc(p.nombre))}${largo ? `<small>${esc(L.GRUPOS[p.grupo].n)}</small>` : ''}<i>${p.n}</i></button>`;
-const LEYENDA_COB = `<div class="cob-ley"><span class="g-verde">PIE en el curso</span><span class="g-amarillo">PIE en aula de recursos</span><span class="g-celeste">Equipo de convivencia</span><span class="g-rojo">Docente disponible</span><span class="ley-ens"><span class="dot-ens"></span>Le hace clases al curso</span></div>`;
+const LEYENDA_COB = `<div class="cob-ley"><span class="g-verde">PIE en el curso</span><span class="g-amarillo">PIE en aula de recursos</span><span class="g-celeste">Equipo de convivencia</span><span class="g-rojo">Curso sin clases o PIE del curso</span><span class="ley-ens"><span class="dot-ens"></span>Le hace clases al curso</span></div>`;
 /** Notita de un reemplazo (ej.: «deja guía en UTP»): visible para todos, editable por quien puede editar. Se guarda en la cobertura como «n|<primer bloque>». */
 function notaCob(a, t) {
   const k = t.keys.split(',')[0];
@@ -105,7 +105,7 @@ function vHoy() {
   const sinHoras = r0.aus.filter(a => !L.afectados({ ...a, jornada: 'AMBAS' }, f).length), r = { ...r0, aus: r0.aus.filter(a => !sinHoras.includes(a)) };
   const ev = j => r.eventos.filter(e => j === 'M' ? e.jornada !== 'TARDE' : e.jornada === 'TARDE');
   const evl = l => l.length ? l.map(e => evChip(e)).join('') : '<p class="muted sm">Sin actividades.</p>';
-  return head(f === L.hoy() ? 'Hoy' : L.DIAS[L.dow(f)], `${L.fechaLarga(f)} · ${L.etiquetaSemana(w)}`, navFecha(1, f === L.hoy() ? 'Hoy' : 'Ir a hoy') + (ed() ? `<button class="btn" data-a="nueva-susp">${ic('cal')} Curso sin clases</button><button class="btn" data-a="nueva-lic">${ic('user')} Licencia o permiso</button><button class="btn dark" data-a="nueva-aus">${ic('plus')} Registrar ausencia</button>` : '')) +
+  return head(f === L.hoy() ? 'Hoy' : L.DIAS[L.dow(f)], `${L.fechaLarga(f)} · ${L.etiquetaSemana(w)}`, navFecha(1, f === L.hoy() ? 'Hoy' : 'Ir a hoy') + (ed() ? `<button class="btn" data-a="nueva-susp">${ic('cal')} Curso sin clases</button><button class="btn dark" data-a="nueva-aus">${ic('plus')} Registrar ausencia</button>` : '')) +
     `<div class="grid3">
       <div class="card kpi"><div class="kh"><span class="avatar pink">${ic('user')}</span><span>Ausencias<br>con clases</span></div><div class="big">${r.aus.length}</div><div class="kf">${r.aus.length ? esc(r.aus.slice(0, 3).map(a => L.nombreCorto(a.nombre)).join(', ')) + (r.aus.length > 3 ? '…' : '') : 'Dotación completa'}</div></div>
       <div class="card kpi"><div class="kh"><span class="avatar ${sin ? 'amber' : 'green'}">${ic(sin ? 'alert' : 'check')}</span><span>Bloques<br>sin cubrir</span></div><div class="big">${sin}<sup class="${sin ? 'dn' : 'up'}">${r.cubiertos}/${r.afectados} cubiertos</sup></div><div class="bar"><i class="${sin ? 'pink' : 'green'}" style="width:${Math.round(p * 100)}%"></i></div></div>
@@ -243,10 +243,7 @@ async function parteImagen(d) {
 const pngDe = cv => new Promise(ok => cv.toBlob(ok, 'image/png'));
 function mParte(o) {
   const u = encodeURIComponent;
-  const rapida = ed() ? `<details class="parte-add"${o.abierto ? ' open' : ''}><summary>${ic('plus')} Agregar ausencia de último momento</summary><div class="form" data-form="aus-rapida">${campos([
-    { k: 'nombre', label: 'Docente o funcionario/a', list: 'dl-func', ph: 'Escribe para buscar', w: 'half' }, { k: 'tipo', label: 'Motivo', type: 'select', options: Object.entries(L.AUS_TIPOS), w: 'half' },
-    { k: 'jornada', label: 'Tramo', type: 'seg', options: [['AMBAS', 'Día completo'], ['MANANA', 'Mañana'], ['TARDE', 'Tarde (desde 14:00)']] }], { tipo: 'ADMINISTRATIVO', jornada: 'AMBAS' })}
-    <button type="button" class="btn dark" data-a="parte-add-aus">${ic('plus')} Agregar al parte</button></div></details>` : '';
+  const rapida = ed() ? `<div class="parte-add"><button type="button" class="btn" data-a="parte-aus">${ic('plus')} Registrar ausencia de último momento</button></div>` : '';
   modal('Parte diario', `${rapida}<p class="muted sm">Para el correo: <b>Copiar tabla</b> (o <b>Copiar imagen</b>), luego <b>Abrir Gmail</b> y pega con Ctrl+V en el mensaje.</p><div class="parte-prev">${o.html}</div>`,
     `<button class="btn" data-a="parte-tabla">Copiar tabla</button><button class="btn" data-a="parte-img">Copiar imagen</button><button class="btn" data-a="parte-png">Descargar imagen</button>
      <a class="btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${u(o.texto)}">WhatsApp</a>
@@ -397,7 +394,7 @@ function licMes(mes) {
   const ini = mes + '-01', fin = L.addDias(L.iso(new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5), 1))), -1), hoy = L.hoy();
   const l = all('ausencias').filter(a => a.tipo === 'LICENCIA' && a.fecha <= fin && (a.hasta || a.fecha) >= ini).sort((a, b) => a.fecha.localeCompare(b.fecha) || L.porApellido(a.nombre, b.nombre));
   const est = a => (a.hasta || a.fecha) < hoy ? ['Terminada', 'gray'] : a.fecha > hoy ? ['Próxima', 'blue'] : ['En curso', 'pink'];
-  return `<div class="card"><div class="ch"><h3>Licencias médicas de ${L.MESES[+mes.slice(5) - 1].toLowerCase()}</h3>${ed() ? `<button class="btn sm" data-a="nueva-lic">${ic('plus')} Nueva licencia</button>` : ''}</div>${l.length ? `<table class="tbl lic-tbl"><thead><tr><th>Funcionario/a</th><th>Inicio</th><th>Término</th><th>Días</th><th>Reemplazos</th><th>Estado</th></tr></thead><tbody>${l.map(a => { const r = resumenReemp(a), e = est(a);
+  return `<div class="card"><div class="ch"><h3>Licencias médicas de ${L.MESES[+mes.slice(5) - 1].toLowerCase()}</h3>${ed() ? `<button class="btn sm" data-a="nueva-lic">${ic('plus')} Registrar ausencia</button>` : ''}</div>${l.length ? `<table class="tbl lic-tbl"><thead><tr><th>Funcionario/a</th><th>Inicio</th><th>Término</th><th>Días</th><th>Reemplazos</th><th>Estado</th></tr></thead><tbody>${l.map(a => { const r = resumenReemp(a), e = est(a);
     return `<tr data-a="reemp" data-id="${a.id}"><td><b>${esc(nc(nomAus(a)))}</b></td><td>${L.fechaCorta(a.fecha)}</td><td>${L.fechaCorta(a.hasta || a.fecha)}</td><td>${diasEntre(a.fecha, a.hasta || a.fecha)}</td><td class="${r ? '' : 'sin-r'}">${esc(r || 'Sin reemplazo · asignar')}</td><td><span class="tag ${e[1]}">${e[0]}</span></td></tr>`; }).join('')}</tbody></table>`
     : '<p class="muted">No hay licencias médicas en este mes.</p>'}</div>`;
 }
@@ -448,42 +445,29 @@ function resumenReemp(a) {
   return r.concat(d ? [`${d} bloque${d > 1 ? 's' : ''} asignado${d > 1 ? 's' : ''} por día`] : []).join(' · ');
 }
 const DIA3 = d => L.DIAS[d].slice(0, 3);
-/** Ficha de una licencia o permiso: inicio, término, días y reemplazos por curso para todo el período. */
+/** Ficha de una licencia o permiso: inicio, término, días y su reemplazo COMPLETO (para todo el período).
+ * Los reemplazos por bloque se asignan solo en «Hoy», día a día. */
 function mReemplazos(id, nuevo) {
-  const a = get('ausencias', id); if (!a) return; const c = L.cob(a), cs = L.cursosDelPeriodo(a), fin = a.hasta || a.fecha;
+  const a = get('ausencias', id); if (!a) return; const c = L.cob(a), cs = L.cursosDelPeriodo(a), fin = a.hasta || a.fecha, modo = L.modoReemp(a);
   let habiles = 0; for (let f = a.fecha; f <= fin; f = L.addDias(f, 1)) if (L.dow(f) <= 5) habiles++;
-  const corridos = diasEntre(a.fecha, fin), unDia = habiles === 1, f1 = (() => { let f = a.fecha; while (L.dow(f) > 5 && f < fin) f = L.addDias(f, 1); return f; })();
-  const val = k => ('*|' + k) in c ? c['*|' + k] : (c['*|*'] || '');
-  // Sugerencias como en «Hoy»: para cada curso, quienes pueden cubrir TODAS sus horas semanales del período
-  // (fecha representativa: la primera de cada día de la semana dentro del período); el color es el peor de sus tramos.
-  const fechaDia = d => { for (let f = a.fecha; f <= fin; f = L.addDias(f, 1)) if (L.dow(f) === d) return f; return ''; };
-  const candCurso = r => {
-    let res = null;
-    for (const t of r.tramos) { const f = fechaDia(t.dia); if (!f) continue; const m = new Map(L.candidatos(f, t.ini, t.fin, r.unidad).map(p => [p.id, p]));
-      if (!res) { res = m; continue; } for (const [pid, p] of res) { const q = m.get(pid); if (!q) res.delete(pid); else if (L.ORDEN_G[q.grupo] > L.ORDEN_G[p.grupo]) res.set(pid, { ...p, grupo: q.grupo }); } }
-    return [...(res || new Map()).values()].sort((x, y) => L.ORDEN_G[x.grupo] - L.ORDEN_G[y.grupo] || x.n - y.n || L.porApellido(x.nombre, y.nombre));
-  };
-  const chipS = (r, p) => `<button type="button" class="chip sm ${L.GRUPOS[p.grupo].k}" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(p.nombre)}" title="${esc(L.GRUPOS[p.grupo].d)} · ${p.n} reemplazo${p.n === 1 ? '' : 's'} este mes">${marcas(p)}${esc(nc(p.nombre))}<i>${p.n}</i></button>`;
-  const sug = r => { if (!ed()) return '';
-    const c0 = candCurso(r), prim = c0.filter(p => p.grupo === 'PIE_CURSO' || p.grupo === 'PIE_AR' || p.grupo === 'CONV'), doc = c0.filter(p => p.grupo === 'DOC').sort((x, y) => (y.ensena ? 1 : 0) - (x.ensena ? 1 : 0)), vis = prim.concat(doc.slice(0, 3)), resto = c0.filter(p => !vis.includes(p));
-    return vis.map(p => chipS(r, p)).join('') + (resto.length ? `<button type="button" class="chip sm g-rojo otros" data-a="rp-mas" data-k="${esc(r.clave)}">Otros (${resto.length})</button><div class="chips rp-mas" data-k="${esc(r.clave)}" hidden>${resto.map(p => chipS(r, p)).join('')}</div>` : '')
-      + (!c0.length ? '<span class="muted sm">Nadie libre en todas sus horas · </span>' : '') + `<button type="button" class="chip sm dark" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(L.INSPECTORIA)}">Inspectoría + Guía</button>`; };
-  const filas = cs.map(r => `<tr><td><b>${esc(r.curso || unidadTxt(r.bloques[0]))}</b>${r.curso ? `<small>${esc(materia(r.bloques[0]))}</small>` : ''}</td><td class="sm">${r.tramos.map(t => `<button type="button" class="lnk" data-a="ver-ciclo" data-dia="${t.dia}" data-ini="${t.ini}" data-fin="${t.fin}" data-u="${esc(r.unidad)}">${DIA3(t.dia)} ${t.ini}–${t.fin}</button>`).join('<br>')}</td>
-    <td><input class="rp" data-k="${esc(r.clave)}" list="dl-func" value="${esc(nc(val(r.clave)))}" placeholder="Nombre del reemplazo" ${ed() ? '' : 'disabled'}><div class="chips rp-chips">${sug(r)}${ed() ? `<button type="button" class="chip sm g-gris" data-a="rp-sug" data-k="${esc(r.clave)}" data-n="${esc(L.NO_REQUIERE)}">No requiere</button>` : ''}</div></td></tr>`).join('');
+  const corridos = diasEntre(a.fecha, fin), hoyF = L.hoy(), diaHoy = L.proximoHabil(a.fecha > hoyF ? a.fecha : hoyF <= fin ? hoyF : a.fecha);
+  // reglas antiguas (por curso o «todo el período» sin modo): se respetan y se pueden quitar
+  const viejas = Object.keys(c).filter(k => k.startsWith('*|') && k !== '*|modo' && !(modo && k === '*|*'));
   const dato = (k, v) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`;
-  modal(`${a.tipo === 'LICENCIA' ? 'Licencia médica' : L.AUS_TIPOS[a.tipo] || 'Ausencia'} · ${nc(nomAus(a))}`,
-    `${nuevo ? `<div class="alert green">${ic('check')}<div>Registrada. Ahora indica quién reemplaza en cada curso durante el período (puedes hacerlo después desde el calendario de licencias).</div></div>` : ''}
+  const opc = [['', 'Se cubre por bloques en «Hoy»', 'Cada día aparece en «Hoy» con sus bloques para asignar quién toma cada curso.'],
+    ['contratado', 'Una persona todo el período', 'Reemplazante contratado (o un funcionario) que toma todas sus horas. Ya no aparece en «Hoy»; sí en el parte diario.'],
+    ['sin-reemplazo', 'No requiere reemplazo', 'Queda resuelta para todo el período y no aparece en «Hoy».']];
+  modal(`${L.AUS_TIPOS[a.tipo] || 'Ausencia'} · ${nc(nomAus(a))}`,
+    `${nuevo ? `<div class="alert green">${ic('check')}<div>Registrada. Indica cómo se reemplaza durante el período.</div></div>` : ''}
      <div class="sel flat lic-ficha">${dato('Inicio', L.fechaCorta(a.fecha))}${dato('Término', L.fechaCorta(fin))}${dato(a.tipo === 'LICENCIA' ? 'Días corridos' : 'Días hábiles', a.tipo === 'LICENCIA' ? corridos : (a.tipo === 'ADMIN_MEDIO' ? '½' : habiles))}${dato('Tramo', esc(L.textoTramo(a.jornada) || 'Día completo'))}</div>
      ${a.nota ? `<p class="muted sm">${esc(a.nota)}</p>` : ''}
+     <p class="muted sm">${cs.length ? `Deja ${cs.length} curso${cs.length > 1 ? 's' : ''}: ${cs.map(r => esc(r.curso ? cursoCorto(r.curso) : unidadTxt(r.bloques[0]))).join(', ')}.` : a.func_id ? 'No tiene clases lectivas en este período.' : 'Persona fuera de la nómina: sin horario registrado.'}</p>
      <form class="rp-form" data-form="reemp" data-id="${esc(id)}">
-       ${ed() ? `<div class="seg rp-modo">${[['', 'Reemplazo por curso'], ['contratado', 'Reemplazo contratado'], ['sin-reemplazo', 'No requiere reemplazo']].map(([v, n]) => `<label><input type="radio" name="rp-modo" value="${v}" ${L.modoReemp(a) === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-       <p class="muted sm rp-modo-txt">Con «Reemplazo contratado» o «No requiere reemplazo» la ausencia queda resuelta para todo el período y no aparece en «Hoy» (sí en el parte diario si hay reemplazo).</p>` : ''}
-       <div class="rp-todo" ${L.modoReemp(a) === 'sin-reemplazo' ? 'hidden' : ''}><div class="fld grow"><label for="rp-todo">Reemplazo para todo el período</label><input id="rp-todo" list="dl-func" value="${esc(nc(c['*|*'] || ''))}" placeholder="Ej.: reemplazante contratado" ${ed() ? '' : 'disabled'}></div>${cs.length && ed() ? '<button type="button" class="btn" data-a="rp-todos">Aplicar a todos los cursos</button>' : ''}</div>
-       <div class="rp-cursos" ${L.modoReemp(a) ? 'hidden' : ''}>${cs.length && ed() ? LEYENDA_COB : ''}${cs.length ? `<table class="tbl rp-tbl"><thead><tr><th>Curso</th><th>Horario</th><th>Reemplazo</th></tr></thead><tbody>${filas}</tbody></table>`
-        : `<p class="muted">${a.func_id ? 'No tiene clases lectivas en este período.' : 'Persona fuera de la nómina: sin horario registrado. Indica el reemplazo para todo el período.'}</p>`}
-       </div><p class="muted sm">El reemplazo por curso se aplica a todas sus horas entre el ${L.fechaCorta(a.fecha)} y el ${L.fechaCorta(fin)}. En «Hoy» puedes cambiar un bloque de un día específico.</p>
+       <div class="rp-opc">${opc.map(([v, n, d]) => `<label class="rp-op"><input type="radio" name="rp-modo" value="${v}" ${modo === v ? 'checked' : ''} ${ed() ? '' : 'disabled'}><span><b>${n}</b><small>${d}</small></span></label>`).join('')}</div>
+       <div class="fld rp-todo" ${modo === 'contratado' ? '' : 'hidden'}><label for="rp-todo">Nombre de quien reemplaza</label><input id="rp-todo" list="dl-func" value="${esc(modo === 'contratado' ? nc(c['*|*'] || '') : '')}" placeholder="Ej.: reemplazante contratado" autocomplete="off" ${ed() ? '' : 'disabled'}></div>
+       ${viejas.length ? `<div class="alert rp-viejas">${ic('alert')}<div>Reemplazos registrados antes para el período: ${viejas.map(k => `${k === '*|*' ? 'todos los cursos' : esc(cursoCorto(k.slice(2)))}: <b>${esc(c[k] ? nc(c[k]) : 'sin reemplazo')}</b>`).join(' · ')}. Se mantienen en «Hoy».${ed() ? ` <label class="chk"><input type="checkbox" name="rp-quitar" value="1"><span>Quitarlos al guardar</span></label>` : ''}</div></div>` : ''}
      </form>`,
-    ed() ? `<button class="btn" data-a="edit-aus" data-id="${esc(id)}">Editar fechas y datos</button><span class="grow"></span><button class="btn dark" data-a="rp-guardar">${ic('check')} Guardar reemplazos</button>` : '', 'wide');
+    ed() ? `<button class="btn" data-a="edit-aus" data-id="${esc(id)}">Editar fechas y datos</button>${cs.length ? `<button class="btn" data-a="ir-dia" data-f="${diaHoy}">Ver en «Hoy»</button>` : ''}<span class="grow"></span><button class="btn dark" data-a="rp-guardar">${ic('check')} Guardar</button>` : '');
 }
 const TIPO_LIC = a => a.tipo === 'LICENCIA' ? 'lic' : (a.tipo === 'ADMINISTRATIVO' || a.tipo === 'ADMIN_MEDIO') ? 'adm' : 'otra';
 function vLic() {
@@ -503,7 +487,7 @@ function vLic() {
   const dias = a => { if (TIPO_LIC(a) !== 'adm') return Math.round((L.pd(a.hasta || a.fecha) - L.pd(a.fecha)) / 864e5) + 1; // licencias: días corridos
     let n = 0; for (let f = a.fecha; f <= (a.hasta || a.fecha); f = L.addDias(f, 1)) if (L.dow(f) <= 5) n++; return n; }; // administrativos: días hábiles
   const mesTxt = (k, paso) => { const dt = new Date(Date.UTC(y, m + paso, 1)); return dt.toISOString().slice(0, 7); };
-  return head('Licencias y permisos', `${L.MESES[m]} ${y} · licencias médicas y días administrativos registrados`, ed() ? `<button class="btn dark" data-a="nueva-lic">${ic('plus')} Licencia o permiso</button>` : '') + secTabs() +
+  return head('Licencias y permisos', `${L.MESES[m]} ${y} · licencias médicas y días administrativos registrados`, ed() ? `<button class="btn dark" data-a="nueva-lic">${ic('plus')} Registrar ausencia</button>` : '') + secTabs() +
     `<div class="pills scroll"><div class="datenav"><button class="ibtn" data-a="lic-mes" data-v="${mesTxt(0, -1)}" aria-label="Mes anterior">${ic('left')}</button><button class="pill" data-a="lic-mes" data-v="${hoy.slice(0, 7)}">${L.MESES[m]}</button><button class="ibtn" data-a="lic-mes" data-v="${mesTxt(0, 1)}" aria-label="Mes siguiente">${ic('right')}</button></div><span class="sep"></span>
      ${[['LA', 'Licencias y administrativos'], ['lic', 'Licencias médicas'], ['adm', 'Administrativos'], ['TODAS', 'Todas las ausencias']].map(([k, n]) => `<button class="pill sm ${ui.licTipo === k ? 'on' : ''}" data-a="lic-tipo" data-v="${k}">${k === 'lic' || k === 'adm' ? `<span class="lic-dot ${k}"></span>` : ''}${n}</button>`).join('')}</div>
      <div class="card nopad"><div class="cal cal5">${g}</div></div>
@@ -686,20 +670,21 @@ function mSusp(id) {
     { k: 'fecha', label: 'Desde', type: 'date', req: 1, w: 'half' }, { k: 'hasta', label: 'Hasta', type: 'date', w: 'half' }], x)}</form>`, pie(!!id, 'susp'));
 }
 const diasEntre = (a, b) => Math.round((L.pd(b) - L.pd(a)) / 864e5) + 1;
-/** Ausencia de un día o de un período. opt.lic: licencia médica o permiso administrativo (se ingresa el período completo una sola vez). */
+/** Ausencia de un día o de un período: el mismo formulario desde «Hoy», «Licencias y permisos» y el parte diario.
+ * opt.fecha: día sugerido · opt.volver = 'parte': al guardar vuelve a abrir el parte diario. */
+const AYUDA_AUS = { LICENCIA: 'Ingresa el período completo una sola vez. Al guardar eliges el reemplazo para todo el período (contratado o sin reemplazo); si se cubre por bloques, se hace cada día en «Hoy».',
+  OTRO: 'Aparecerá en «Hoy» y en el parte diario cada día hábil del período. Los reemplazos de sus bloques se asignan en «Hoy».' };
 function mAusencia(id, opt = {}) {
   const a0 = get('ausencias', id) || { fecha: opt.fecha || ui.fecha, tipo: 'LICENCIA', jornada: 'AMBAS' }, mh = L.RE_HORAS.exec(a0.jornada || '');
   const a = { ...(mh ? { ...a0, jornada: 'HORAS', h_ini: mh[1], h_fin: mh[2] } : a0) }; a.dias = diasEntre(a.fecha, a.hasta || a.fecha);
   if (!ed()) return;
-  const lic = opt.lic || (id && /^(LICENCIA|ADMINISTRATIVO|ADMIN_MEDIO)$/.test(a.tipo));
-  const tipos = Object.entries(L.AUS_TIPOS).filter(([k]) => !opt.lic || /^(LICENCIA|ADMINISTRATIVO|ADMIN_MEDIO)$/.test(k));
-  modal(id ? (lic ? 'Editar licencia o permiso' : 'Editar ausencia') : (lic ? 'Licencia médica o permiso administrativo' : 'Registrar ausencia'), `<form class="form" data-form="aus" data-id="${esc(id || '')}" ${opt.lic ? 'data-lic="1"' : ''}>${lic && !id ? '<p class="muted sm">Ingresa el período completo una sola vez: la persona aparecerá ausente cada día hábil de ese período en «Hoy», en el parte diario y en el calendario de licencias.</p>' : ''}${campos([
-    { k: 'nombre', label: 'Docente ausente', req: 1, list: 'dl-func', ph: 'Escribe para buscar o ingresa un nombre libre' },
-    { k: 'tipo', label: 'Motivo', type: 'select', options: tipos },
+  modal(id ? 'Editar ausencia' : 'Registrar ausencia', `<form class="form" data-form="aus" data-id="${esc(id || '')}" ${opt.volver ? `data-volver="${esc(opt.volver)}"` : ''}><p class="muted sm aus-ayuda">${AYUDA_AUS[a.tipo === 'LICENCIA' ? 'LICENCIA' : 'OTRO']}</p>${campos([
+    { k: 'nombre', label: 'Docente o funcionario/a', req: 1, list: 'dl-func', ph: 'Escribe para buscar o ingresa un nombre libre' },
+    { k: 'tipo', label: 'Motivo', type: 'select', options: Object.entries(L.AUS_TIPOS) },
     { k: 'jornada', label: 'Tramo', type: 'seg', options: [['AMBAS', 'Día completo'], ['MANANA', 'Mañana'], ['TARDE', 'Tarde (desde 14:00)'], ['HORAS', 'Por horas']] },
     { k: 'h_ini', label: 'Desde la hora', type: 'time', w: 'half horas' }, { k: 'h_fin', label: 'Hasta la hora', type: 'time', w: 'half horas' },
-    { k: 'fecha', label: 'Desde', type: 'date', req: 1, w: 'third' }, { k: 'hasta', label: lic ? 'Hasta' : 'Hasta (opcional)', type: 'date', w: 'third' }, { k: 'dias', label: 'Días corridos', type: 'number', w: 'third', hint: 'Calcula la fecha de término' },
-    { k: 'nota', label: 'Observación', ph: lic ? 'Ej.: licencia N°, reemplazante contratado' : 'Ej.: deja guía en UTP' }], a)}<div id="prev"></div></form>`, pie(!!id, 'aus'));
+    { k: 'fecha', label: 'Desde', type: 'date', req: 1, w: 'third' }, { k: 'hasta', label: 'Hasta (vacío = un día)', type: 'date', w: 'third' }, { k: 'dias', label: 'Días corridos', type: 'number', w: 'third', hint: 'Calcula la fecha de término' },
+    { k: 'nota', label: 'Observación', ph: 'Ej.: licencia N°, deja guía en UTP' }], a)}<div id="prev"></div></form>`, pie(!!id, 'aus'));
   previaAusencia();
 }
 function funcPorNombre(n) { const id = L.idPersona(n); return L.esIdF(id) ? get('funcionarios', id) : undefined; } // nombre completo o "Nombre Apellido"
@@ -708,11 +693,15 @@ function previaAusencia() {
   f.querySelectorAll('.fld.horas').forEach(el => el.hidden = o.jornada !== 'HORAS');
   if (o.jornada === 'HORAS') o.jornada = o.h_ini && o.h_fin ? o.h_ini + '-' + o.h_fin : 'AMBAS';
   if (o.tipo === 'ADMIN_MEDIO' && o.jornada === 'AMBAS') { const r = f.querySelector('[name=jornada][value=MANANA]'); r.checked = true; o.jornada = 'MANANA'; }
+  const ay = f.querySelector('.aus-ayuda'); if (ay) ay.textContent = AYUDA_AUS[o.tipo === 'LICENCIA' ? 'LICENCIA' : 'OTRO'];
   if (!o.nombre) return box.innerHTML = '';
+  // misma persona con otra ausencia que se cruza con estas fechas: aviso (evita registrarla dos veces)
+  const ya = fu && o.fecha ? all('ausencias').filter(x => x.id !== f.dataset.id && x.func_id === fu.id && x.fecha <= (o.hasta || o.fecha) && (x.hasta || x.fecha) >= o.fecha) : [];
+  const dup = ya.length ? `<div class="alert amber">${ic('alert')}<div>Ya tiene registrada: ${ya.map(x => `<b>${esc(L.AUS_TIPOS[x.tipo] || x.tipo)}</b> ${L.fechaCorta(x.fecha)}${x.hasta && x.hasta !== x.fecha ? ' al ' + L.fechaCorta(x.hasta) : ''}${L.textoTramo(x.jornada) ? ' (' + esc(L.textoTramo(x.jornada)) + ')' : ''}`).join(' · ')}. Revisa que no sea la misma.</div></div>` : '';
   const marcado = !!(box.querySelector('[name=nuevo_id]') || {}).checked;
   if (!fu) return box.innerHTML = `<div class="alert">${ic('user')}<div>Nombre libre (fuera de la nómina): se registrará sin cruce de horario.${adm() ? `<label class="chk nuevo-id"><input type="checkbox" name="nuevo_id" value="SI" ${marcado ? 'checked' : ''}><span>Agregar a la nómina con un ID nuevo</span></label>` : ''}</div></div>`;
   const aa = { func_id: fu.id, jornada: o.jornada, cobertura: '' }, af = L.tramos(aa, o.fecha);
-  box.innerHTML = af.length ? `<div class="alert pink">${ic('alert')}<div><b>Deja ${af.length} tramo${af.length > 1 ? 's' : ''} de clases sin docente el ${L.DIAS[L.dow(o.fecha)].toLowerCase()}:</b><div class="prevl">${af.map(t => `<span><b>${t.ini}–${t.fin}</b> ${esc(unidadTxt(t.b))} · ${L.candidatos(o.fecha, t.ini, t.fin, L.unidadBloque(t.b)).filter(p => p.grupo !== 'OTRO').length} disp.</span>`).join('')}</div></div></div>` : `<div class="alert green">${ic('check')}<div>${esc(sinClasesTxt(aa, o.fecha))}</div></div>`;
+  box.innerHTML = dup + (af.length ? `<div class="alert pink">${ic('alert')}<div><b>Deja ${af.length} tramo${af.length > 1 ? 's' : ''} de clases sin docente el ${L.DIAS[L.dow(o.fecha)].toLowerCase()}:</b><div class="prevl">${af.map(t => `<span><b>${t.ini}–${t.fin}</b> ${esc(unidadTxt(t.b))} · ${L.candidatos(o.fecha, t.ini, t.fin, L.unidadBloque(t.b)).filter(p => p.grupo !== 'OTRO').length} disp.</span>`).join('')}</div></div></div>` : `<div class="alert green">${ic('check')}<div>${esc(sinClasesTxt(aa, o.fecha))}</div></div>`);
 }
 function mBloque(id, pre) {
   const b = get('bloques', id) || { tipo: 'CLASE', ...pre }, T = L.TIPOS[b.tipo] || {};
@@ -737,8 +726,14 @@ function guardar(f) {
     if (!fu && o.nuevo_id === 'SI' && adm()) fu = get('funcionarios', crearFuncionario(o.nombre)); delete o.nuevo_id;
     const nid = id || S.uid('AU');
     put('ausencias', { ...prev, ...o, hasta: o.hasta || o.fecha, func_id: fu ? fu.id : '', nombre: fu ? fu.nombre : o.nombre, cobertura: prev.func_id === (fu ? fu.id : '') ? (prev.cobertura || '') : '', id: nid });
-    if (!id && /^(LICENCIA|ADMINISTRATIVO|ADMIN_MEDIO)$/.test(o.tipo)) { if (!form.dataset.lic) ui.fecha = o.fecha; setTimeout(() => mReemplazos(nid, true), 60); return; } // reemplazos de inmediato
-    if (!form.dataset.lic) { ui.fecha = o.fecha; if (!id) location.hash = '#hoy'; } else toast(`Registrada: ${nombreParte(fu ? fu.nombre : o.nombre)} · ${L.fechaCorta(o.fecha)}${o.hasta && o.hasta !== o.fecha ? ' al ' + L.fechaCorta(o.hasta) : ''}`, 'ok');
+    // Después de guardar, lo mismo venga de donde venga: la licencia nueva pide su reemplazo para todo el período;
+    // el resto se cubre por bloques en «Hoy» (si no se está ahí, el aviso trae un botón para ir a ese día).
+    if (ui.view === 'hoy') ui.fecha = o.fecha;
+    if (form.dataset.volver === 'parte') { const p = parteDiario(ui.fecha); p.abierto = 0; mParte(p); return toast('Ausencia registrada: ya está en el parte', 'ok'); }
+    if (!id && o.tipo === 'LICENCIA') { setTimeout(() => mReemplazos(nid, true), 60); return; }
+    cerrarModal(); irAus = o.fecha;
+    const txt = `${id ? 'Guardada' : 'Registrada'}: ${nombreParte(fu ? fu.nombre : o.nombre)} · ${L.fechaCorta(o.fecha)}${o.hasta && o.hasta !== o.fecha ? ' al ' + L.fechaCorta(o.hasta) : ''}`;
+    return ui.view === 'hoy' ? toast(txt, 'ok') : toast(txt + '. Los reemplazos se asignan en «Hoy».', 'ok', ['Ir a Hoy', 'ir-aus']);
   }
   else if (f === 'pry' || f === 'tar') { if (!P.guardarPlan(f, o, id)) return; }
   else if (f === 'susp') {
@@ -783,7 +778,7 @@ function avisoOcupacion(form, filas) {
   const av = form.querySelector('.aviso-ocup'); if (av && av.scrollIntoView) av.scrollIntoView({ block: 'nearest' });
   return true;
 }
-let confOk = null;
+let confOk = null, irAus = ''; // irAus: fecha de la última ausencia registrada (botón «Ir a Hoy» del aviso)
 /** Confirmación en ventana (cuando no hay un formulario abierto, p. ej. al tocar una sugerencia). */
 function confirmarOcupacion(filas, ok) {
   confOk = ok;
@@ -793,9 +788,9 @@ function confirmarOcupacion(filas, ok) {
 /** Choques de una persona en los bloques (clave "fecha|bloque,…") que se le van a asignar. */
 function choquesClaves(a, keys, nombre) {
   const por = new Map(); // por fecha: tramo completo (las horas seguidas se revisan juntas)
-  for (const x of String(keys).split(',')) { const [f, bid] = x.split('|'), b = get('bloques', bid); if (!b) continue; const t = por.get(f) || { ini: b.ini, fin: b.fin, curso: unidadTxt(b) }; if (L.tmin(b.ini) < L.tmin(t.ini)) t.ini = b.ini; if (L.tmin(b.fin) > L.tmin(t.fin)) t.fin = b.fin; por.set(f, t); }
+  for (const x of String(keys).split(',')) { const [f, bid] = x.split('|'), b = get('bloques', bid); if (!b) continue; const t = por.get(f) || { ini: b.ini, fin: b.fin, curso: unidadTxt(b), u: L.unidadBloque(b) }; if (L.tmin(b.ini) < L.tmin(t.ini)) t.ini = b.ini; if (L.tmin(b.fin) > L.tmin(t.fin)) t.fin = b.fin; por.set(f, t); }
   const filas = [];
-  for (const [f, t] of por) for (const m of L.conflictosPersona(nombre, f, t.ini, t.fin, { excluirAus: a && a.id })) filas.push({ quien: nombre, txt: `${m} · para ${t.curso || 'otro curso'} ${t.ini}–${t.fin}` });
+  for (const [f, t] of por) for (const m of L.conflictosPersona(nombre, f, t.ini, t.fin, { excluirAus: a && a.id, unidad: t.u })) filas.push({ quien: nombre, txt: `${m} · para ${t.curso || 'otro curso'} ${t.ini}–${t.fin}` });
   return filas;
 }
 /** Choques de los reemplazos de un período (valorDe: curso → persona). Agrupa por persona, curso y motivo con la cantidad de días. */
@@ -804,7 +799,7 @@ function choquesPeriodo(a, valorDe) {
   for (const r of L.cursosDelPeriodo(a)) { const v = valorDe(r); if (!v || v === L.NO_REQUIERE || v === L.INSPECTORIA) continue;
     for (let f = a.fecha; f <= fin && f <= tope; f = L.addDias(f, 1)) { const d = L.dow(f); if (d > 5) continue;
       for (const t of r.tramos) if (t.dia === d && L.enJornada(a.jornada, t.ini, t.fin) && !L.cursoSinClases(r.curso, f, t.ini, t.fin))
-        for (const m of L.conflictosPersona(v, f, t.ini, t.fin, { excluirAus: a.id })) { const k = L.idPersona(v) + '|' + r.clave + '|' + m, x = res.get(k) || { quien: v, curso: cursoCorto(r.curso || r.detalle), txt: m, dias: [] }; x.dias.push(f); res.set(k, x); } } }
+        for (const m of L.conflictosPersona(v, f, t.ini, t.fin, { excluirAus: a.id, unidad: r.unidad })) { const k = L.idPersona(v) + '|' + r.clave + '|' + m, x = res.get(k) || { quien: v, curso: cursoCorto(r.curso || r.detalle), txt: m, dias: [] }; x.dias.push(f); res.set(k, x); } } }
   return [...res.values()].map(x => ({ quien: x.quien, txt: `${x.curso}: ${x.txt}${x.dias.length > 1 ? ` · ${x.dias.length} días` : ` · ${L.fechaCorta(x.dias[0])}`}` }));
 }
 function setCob(id, k, nombre) {
@@ -833,26 +828,17 @@ const A = {
   'nueva-mat': el => { if (adm()) mCrud('matriz', '', { dia: +el.dataset.d, categoria: el.dataset.c || 'TALLER_ACLE' }); },
   hsec: el => { ui.hSec = el.dataset.v; },
   reemp: el => mReemplazos(el.dataset.id),
-  'rp-sug': el => { const i = [...document.querySelectorAll('.rp')].find(x => x.dataset.k === el.dataset.k); if (i) i.value = el.dataset.n; },
-  'rp-mas': el => { const d = [...document.querySelectorAll('.rp-mas')].find(x => x.dataset.k === el.dataset.k); if (d) { d.hidden = !d.hidden; el.classList.toggle('on', !d.hidden); } },
-  'rp-todos': () => { const v = $('#rp-todo').value.trim(); if (!v) return toast('Escribe primero el nombre del reemplazo', 'err'); document.querySelectorAll('.rp').forEach(i => i.value = v); },
   'rp-guardar': () => {
     const f = $('[data-form=reemp]'), a = get('ausencias', f.dataset.id); if (!a) return;
-    const c = Object.fromEntries(Object.entries(L.cob(a)).filter(([k]) => !k.startsWith('*|'))), todo = $('#rp-todo').value.trim(), ins = [...f.querySelectorAll('.rp')];
-    const modo = (f.querySelector('[name=rp-modo]:checked') || {}).value || '';
-    if (modo === 'contratado' && !todo) return toast('Escribe el nombre del reemplazo contratado', 'err');
-    const valores = new Map(ins.map(i => [i.dataset.k, i.value.trim() || todo]));
-    if (modo !== 'sin-reemplazo' && avisoOcupacion(f, choquesPeriodo(a, r => modo === 'contratado' || !ins.length ? todo : valores.get(r.clave)))) return;
-    if (modo) { c['*|modo'] = modo; c['*|*'] = modo === 'contratado' ? L.idPersona(todo) : L.NO_REQUIERE; put('ausencias', { ...a, cobertura: JSON.stringify(c) }); cerrarModal(); toast(modo === 'contratado' ? 'Reemplazo contratado registrado: ya no aparece en «Hoy»' : 'Marcada sin reemplazo: ya no aparece en «Hoy»', 'ok'); return; }
-    const vals = ins.map(i => [i.dataset.k, L.idPersona(i.value.trim() || todo)]);
-    if (!ins.length) { if (todo) c['*|*'] = L.idPersona(todo); }
-    else { // el nombre más repetido queda para todo el período y se guardan solo las excepciones por curso
-      const n = {}; for (const [, v] of vals) if (v) n[v] = (n[v] || 0) + 1;
-      const moda = Object.keys(n).sort((x, y) => n[y] - n[x])[0];
-      if (moda && n[moda] > 1) { c['*|*'] = moda; for (const [k, v] of vals) if (v !== moda) c['*|' + k] = v; }
-      else for (const [k, v] of vals) if (v) c['*|' + k] = v;
-    }
-    put('ausencias', { ...a, cobertura: JSON.stringify(c) }); cerrarModal(); toast('Reemplazos guardados', 'ok');
+    const modo = (f.querySelector('[name=rp-modo]:checked') || {}).value || '', todo = ($('#rp-todo') || {}).value ? $('#rp-todo').value.trim() : '';
+    const quitar = !!(f.querySelector('[name=rp-quitar]:checked'));
+    if (modo === 'contratado' && !todo) { $('#rp-todo').focus(); return toast('Escribe el nombre de quien reemplaza', 'err'); }
+    if (modo === 'contratado' && avisoOcupacion(f, choquesPeriodo(a, () => todo))) return;
+    const c = L.cob(a); delete c['*|modo'];
+    if (modo || quitar) for (const k of Object.keys(c)) if (k.startsWith('*|')) delete c[k]; // reglas de período anteriores
+    if (modo) { c['*|modo'] = modo; c['*|*'] = modo === 'contratado' ? L.idPersona(todo) : L.NO_REQUIERE; }
+    put('ausencias', { ...a, cobertura: JSON.stringify(c) }); cerrarModal();
+    toast(modo === 'contratado' ? 'Reemplazo para todo el período registrado: ya no aparece en «Hoy»' : modo ? 'Marcada sin reemplazo: ya no aparece en «Hoy»' : 'Guardado: sus bloques se cubren día a día en «Hoy»', 'ok');
   }, 'mat-cat': el => { ui.matCat = el.dataset.v; }, 'lic-mes': el => { ui.licMes = el.dataset.v; }, 'lic-tipo': el => { ui.licTipo = el.dataset.v; },
   'nueva-lic': (el, e) => { if (e && e.target.closest('[data-a=edit-aus]') && e.target.closest('[data-a=edit-aus]') !== el) return; mAusencia('', { lic: 1, fecha: el.dataset.f }); },
   'mas-det': el => { const d = el.nextElementSibling, ab = d.hidden; d.hidden = !ab; el.setAttribute('aria-expanded', ab); el.firstChild.textContent = ab ? 'Ocultar detalles' : 'Todos los detalles'; if (ab) { const f = d.querySelector('select,input'); if (f && matchMedia('(pointer:fine)').matches) f.focus(); } },
@@ -866,6 +852,7 @@ const A = {
   cerrar: cerrarModal, 'cerrar-ovl': (el, e) => { if (e.target === el) cerrarModal(); },
   fecha: el => { ui.fecha = L.addDias(ui.fecha, +el.dataset.n); if (Math.abs(+el.dataset.n) === 1) { const s = Math.sign(+el.dataset.n); while (L.dow(ui.fecha) > 5) ui.fecha = L.addDias(ui.fecha, s); } ui.sabDia = 0; },
   'fecha-hoy': () => { ui.fecha = L.proximoHabil(L.hoy()); ui.sabDia = 0; }, 'ir-dia': el => { ui.fecha = el.dataset.f; location.hash = '#hoy'; },
+  'ir-aus': () => { if (irAus) { ui.fecha = L.proximoHabil(irAus); location.hash = '#hoy'; } },
   'nueva-susp': () => mSusp(), 'edit-susp': el => mSusp(el.dataset.id),
   'nueva-aus': () => mAusencia(), 'edit-aus': el => mAusencia(el.dataset.id), 'nuevo-ev': el => { if (ed()) mEvento('', { fecha: el.dataset.f, ...(el.dataset.j ? { jornada: el.dataset.j } : {}), ...(el.dataset.s ? { seccion: el.dataset.s } : {}), mensual: el.dataset.m === 'SI' ? 'SI' : 'NO', ...(el.dataset.e ? { espacio_id: el.dataset.e } : {}) }); }, 'edit-ev': el => mEvento(el.dataset.id),
   'edit-mat': el => adm() ? mCrud('matriz', el.dataset.id) : null, 'edit-esp': el => mCrud('espacios', el.dataset.id), 'ver-esp': el => mEspacio(el.dataset.id), crud: el => mCrud(el.dataset.t, el.dataset.id),
@@ -892,13 +879,7 @@ const A = {
   'mas-cand': el => { const a = get('ausencias', el.dataset.id), k = el.dataset.k, [f, bid] = k.split(',')[0].split('|'), b = get('bloques', bid), ini = el.dataset.ini || b.ini, fin = el.dataset.fin || b.fin, c = L.candidatos(f, ini, fin, L.unidadBloque(b));
     modal('¿Quién puede cubrir?', `<p class="muted sm">${esc(unidadTxt(b))} · ${ini}–${fin} · en cada grupo, primero quien tiene menos reemplazos en el mes · <button type="button" class="lnk" data-a="ver-ciclo" data-dia="${L.dow(f)}" data-ini="${ini}" data-fin="${fin}" data-u="${esc(L.unidadBloque(b))}">ver el ciclo</button></p>${Object.keys(L.GRUPOS).map(g => { const l = c.filter(p => p.grupo === g); return l.length ? `<h4 class="cob-g ${L.GRUPOS[g].k}">${esc(L.GRUPOS[g].n)} <small>${esc(L.GRUPOS[g].d)}</small></h4><div class="chips col">${l.map(p => chipCand(p, a, k, 1)).join('')}</div>` : ''; }).join('') || '<p class="muted">Nadie disponible en ese horario.</p>'}`); },
   parte: () => mParte(parteDiario(ui.fecha)),
-  'parte-add-aus': () => {
-    const box = $('[data-form=aus-rapida]'), o = leerForm(box); if (!o.nombre) { $('#f_nombre').focus(); return toast('Escribe el nombre de quien falta', 'err'); }
-    const fu = funcPorNombre(o.nombre), f = ui.fecha;
-    if (fu && L.ausenciasDe(f).some(a => a.func_id === fu.id)) return toast(fu.nombre + ' ya tiene una ausencia registrada hoy', 'err');
-    put('ausencias', { id: S.uid('AU'), fecha: f, hasta: f, func_id: fu ? fu.id : '', nombre: fu ? fu.nombre : o.nombre, tipo: o.tipo, jornada: o.jornada, nota: '', cobertura: '' });
-    const p = parteDiario(f); p.abierto = 1; mParte(p); toast('Agregada al parte: ' + nombreParte(fu ? fu.nombre : o.nombre) + '. Asigna su reemplazo en «Hoy».', 'ok');
-  },
+  'parte-aus': () => mAusencia('', { fecha: ui.fecha, volver: 'parte' }),
   'parte-tabla': () => copiarTabla(), 'parte-gmail': () => { copiarTabla(); },
   'parte-png': async () => { const cv = await parteImagen(mEnvio.o.datos), a = document.createElement('a'); a.href = URL.createObjectURL(await pngDe(cv)); a.download = `Parte_diario_${ui.fecha}.png`; document.body.appendChild(a); a.click(); a.remove(); },
   'parte-img': async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': parteImagen(mEnvio.o.datos).then(pngDe) })]); toast('Imagen copiada: pégala en el correo', 'ok'); } catch { toast('Este navegador no permite copiar imágenes aquí: usa «Descargar imagen» y adjúntala', 'err'); } }, boletin: () => mEnvio('Boletín semanal', boletin(lunes())),
@@ -927,8 +908,7 @@ document.addEventListener('change', e => {
   else if (c === 'ev-sec') { const e = get('eventos', el.dataset.id); if (e && ed()) { put('eventos', { ...e, seccion: el.value }); toast('Movido a ' + L.SECCIONES[el.value].toLowerCase(), 'ok'); } }
   else if (c === 'import') { const file = el.files[0]; if (!file) return; if (file.size > 15e6) return toast('Archivo demasiado grande', 'err'); toast('Importando…'); importarArchivo(file).then(m => { toast(m, 'ok'); pedir(); }).catch(err => toast(err.message || 'No se pudo importar', 'err')); el.value = ''; }
   if (el.closest('[data-form=ev]')) avisoColision(); if (el.closest('[data-form=aus]')) previaAusencia();
-  if (el.name === 'rp-modo') { const f = el.closest('form'); f.querySelector('.rp-cursos').hidden = !!el.value; f.querySelector('.rp-todo').hidden = el.value === 'sin-reemplazo';
-    const lb = f.querySelector('label[for=rp-todo]'); if (lb) lb.textContent = el.value === 'contratado' ? 'Reemplazo contratado (nombre)' : 'Reemplazo para todo el período'; }
+  if (el.name === 'rp-modo') { const t = el.closest('form').querySelector('.rp-todo'); t.hidden = el.value !== 'contratado'; if (!t.hidden) t.querySelector('input').focus(); }
 });
 document.addEventListener('input', e => {
   const el = e.target;

@@ -174,14 +174,15 @@ const hhmmM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m 
 export function usosDe(fecha, A, B, opt = {}) {
   const out = [], d = dow(fecha);
   for (const a of ausenciasDe(fecha)) { if (a.id === opt.excluirAus) continue;
-    for (const x of afectados(a, fecha)) if (x.cubre && tmin(x.b.ini) < B && tmin(x.b.fin) > A) out.push({ id: idPersona(x.cubre), k: `Ya cubre a ${nombreCorto(a.func_id || a.nombre)} en ${x.b.curso_id || 'otro curso'}`, a: tmin(x.b.ini), b: tmin(x.b.fin) }); }
+    for (const x of afectados(a, fecha)) if (x.cubre && tmin(x.b.ini) < B && tmin(x.b.fin) > A) out.push({ id: idPersona(x.cubre), k: `Ya cubre a ${nombreCorto(a.func_id || a.nombre)} en ${unidadBloque(x.b) || 'otro curso'}`, a: tmin(x.b.ini), b: tmin(x.b.fin) }); }
   for (const m of rutinaDe(fecha)) if (m.participantes_ids && tmin(m.ini) < B && tmin(m.fin) > A) for (const pid of String(m.participantes_ids).split(',')) out.push({ id: pid.trim(), k: m.titulo, a: tmin(m.ini), b: tmin(m.fin) });
   for (const r of all('reservas')) if (r.fecha === fecha && r.func_id && tmin(r.ini) < B && tmin(r.fin) > A) out.push({ id: r.func_id, k: `Reserva: ${r.actividad || r.asignatura || 'espacio'} ${r.curso_id || r.grupo || ''}`.replace(/\s+/g, ' ').trim(), a: tmin(r.ini), b: tmin(r.fin) });
   for (const e of eventosDe(fecha)) if (e.responsable && /\d{1,2}:\d{2}/.test(e.hora || '')) { const [a, b] = rangoHoras(e); if (a < B && b > A) out.push({ id: idPersona(e.responsable), k: `Actividad: ${e.titulo}`, a, b }); }
   return out;
 }
 /** ¿Está ocupada la persona en ese tramo? Devuelve la lista de motivos (vacía si está libre).
- * opt.excluirAus: ausencia que se está editando (sus propios reemplazos no cuentan). */
+ * opt.excluirAus: ausencia que se está editando (sus propios reemplazos no cuentan).
+ * opt.unidad: curso (o electivo) que se va a cubrir: la co-docencia en ese mismo curso no cuenta como ocupación. */
 export function conflictosPersona(valor, fecha, ini, fin, opt = {}) {
   const id = idPersona(valor); if (!esIdF(id) || dow(fecha) > 5) return [];
   const A = tmin(ini), B = tmin(fin), d = dow(fecha), out = [];
@@ -189,6 +190,7 @@ export function conflictosPersona(valor, fecha, ini, fin, opt = {}) {
   const items = [];
   for (const b of all('bloques')) if (b.func_id === id && +b.dia === d && tmin(b.ini) < B && tmin(b.fin) > A && !LIBRES.has(b.tipo)) {
     if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) continue; // su curso no tiene clases: está libre
+    if (opt.unidad && b.tipo === 'CODOC' && unidadBloque(b) === opt.unidad) continue; // PIE que ya está en ese mismo curso: no está ocupada
     items.push({ k: `${b.tipo === 'CLASE' ? 'Clase' : (TIPOS[b.tipo] || {}).n || b.tipo}${b.curso_id ? ' ' + b.curso_id : ''}${b.detalle ? ' · ' + String(b.detalle).split('·').pop().trim().slice(0, 40) : ''}`, a: tmin(b.ini), b: tmin(b.fin) });
   }
   for (const u of usosDe(fecha, A, B, opt)) if (u.id === id) items.push(u);
@@ -207,15 +209,16 @@ export function conteoMes(fecha) {
   for (const a of all('ausencias')) { const c = cob(a); for (const k in c) if (k.slice(0, 7) === mes && c[k] && c[k] !== INSPECTORIA && c[k] !== NO_REQUIERE) { const q = idPersona(c[k]); n[q] = (n[q] || 0) + 1; } }
   return n;
 }
-// Prioridad para cubrir (colores en la app): 1 PIE que está en ese curso a esa hora (verde) · 2 PIE que trabaja con
-// ese curso pero a esa hora está en aula de recursos (amarillo) · 3 docentes de asignatura en horas no lectivas (rojo)
-// · 4 resto del equipo PIE libre o en aula de recursos (gris, solo en "Otros").
+// Prioridad para cubrir (colores en la app): 1 PIE que está en ese curso a esa hora (verde) · 2 PIE del curso que a esa
+// hora está en aula de recursos (amarillo) · 3 convivencia · 4 docente cuyo curso no tiene clases o PIE del curso en horas
+// no lectivas o con otro curso (rojo) · 5 otra PIE en aula de recursos (gris, solo en "Otros").
+// Quien solo está en horas no lectivas (docente o profesional) no se sugiere: se puede asignar con «Otro nombre…».
 export const GRUPOS = {
   PIE_CURSO: { n: 'PIE en el curso', d: 'Acompaña a este curso en ese horario', k: 'g-verde' },
-  PIE_AR: { n: 'PIE en aula de recursos', d: 'Trabaja con este curso; a esa hora está en aula de recursos', k: 'g-amarillo' },
+  PIE_AR: { n: 'PIE en aula de recursos', d: 'PIE de este curso; a esa hora está en aula de recursos', k: 'g-amarillo' },
   CONV: { n: 'Equipo de convivencia', d: 'Disponible para tomar cursos de este ciclo', k: 'g-celeste' },
-  DOC: { n: 'Docente disponible', d: 'Docente de asignatura en horas no lectivas (o su curso no tiene clases)', k: 'g-rojo' },
-  OTRO: { n: 'Otros PIE disponibles', d: 'Equipo PIE libre o en aula de recursos con otro curso', k: 'g-gris' }
+  DOC: { n: 'Curso sin clases o PIE del curso', d: 'Docente cuyo curso no tiene clases a esa hora, o PIE de este curso en horas no lectivas o con otro curso', k: 'g-rojo' },
+  OTRO: { n: 'Otras PIE en aula de recursos', d: 'Equipo PIE en aula de recursos con otro curso', k: 'g-gris' }
 };
 export const ORDEN_G = { PIE_CURSO: 0, PIE_AR: 1, CONV: 2, DOC: 3, OTRO: 4 };
 const esPIE = f => /pie/i.test(f.estamento || '') || /pie/i.test(f.departamento || '');
@@ -269,32 +272,35 @@ export function candidatos(fecha, ini, fin, curso) {
   const ocupados = new Set(); // ya asignados a cubrir en un tramo que se traslapa
   // ocupados a esa hora: reemplazos ya asignados (en cualquier curso), actividades permanentes, reservas y eventos con responsable
   for (const u of usosDe(fecha, A, B)) ocupados.add(u.id);
-  const por = {}, enCurso = new Set(), ensena = new Set(), liberado = new Set();
+  const por = {}, equipo = new Set(), ensena = new Set(), liberado = new Set();
   const esEl = esUnidadElectivo(curso), uni = b => esEl ? electivoDe(b) === curso : (b.curso_id === curso && !electivoDe(b));
+  const c0 = curso && !esEl ? get('cursos', curso) : null; if (c0) for (const x of equipoCurso(c0)) equipo.add(x); // PIE del curso (o del electivo)
   for (const b of all('bloques')) {
-    if (curso && uni(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) enCurso.add(b.func_id);
+    if (curso && uni(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) equipo.add(b.func_id);
     if (curso && b.tipo === 'CLASE' && (esEl ? electivoDe(b) === curso : b.curso_id === curso)) ensena.add(b.func_id); // le hace clases a ese curso (punto verde)
     if (+b.dia !== d || tmin(b.ini) >= B || tmin(b.fin) <= A) continue;
     if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) { liberado.add(b.func_id); (por[b.func_id] = por[b.func_id] || []); continue; } // su curso no tiene clases: queda libre
     (por[b.func_id] = por[b.func_id] || []).push(b);
   }
+  // Quién aparece (todas las personas deben estar libres de clases, reuniones y turnos en TODO el tramo):
+  //  verde: PIE que acompaña a este curso a esa hora · amarillo: PIE del curso en aula de recursos
+  //  rojo: docente cuyo curso no tiene clases, o PIE del curso en horas no lectivas o acompañando a otro curso
+  //  gris: otra PIE en aula de recursos. Docentes y profesionales solo en horas no lectivas NO aparecen.
   const out = [];
   for (const id in por) {
     if (fuera.has(id)) continue;
     const bs = por[id], f = get('funcionarios', id); if (!f || ocupados.has(f.id)) continue;
-    const solapa = b => Math.min(tmin(b.fin), B) - Math.max(tmin(b.ini), A);
-    const libre = b => b.tipo === 'NOLECT' || b.tipo === 'AULAREC', pie = esPIE(f);
-    if (!bs.length && liberado.has(id)) { out.push({ id, nombre: f.nombre, grupo: pie ? 'OTRO' : 'DOC', tipo: 'LIBERADO', liberado: 1, ensena: ensena.has(id), n: cnt[f.id] || 0 }); continue; }
-    let g = '';
-    if (curso && bs.some(b => b.tipo === 'CODOC' && uni(b) && solapa(b) >= Math.min(20, dur))) g = 'PIE_CURSO';
-    else if (bs.every(b => libre(b) || (b.tipo === 'CODOC' && uni(b)))) {
-      const ar = bs.some(b => b.tipo === 'AULAREC');
-      if (pie && ar && curso && (enCurso.has(id) || bs.some(b => uni(b)))) g = 'PIE_AR';
-      else if (!pie) g = 'DOC';
-      else g = 'OTRO';
-    }
+    const solapa = b => Math.min(tmin(b.fin), B) - Math.max(tmin(b.ini), A), pie = esPIE(f), delEquipo = !!curso && equipo.has(id);
+    const enEste = b => (b.tipo === 'CODOC' || b.tipo === 'AULAREC') && !!curso && uni(b);
+    const otro = bs.filter(b => !LIBRES.has(b.tipo) && !enEste(b)); // lo que la ocupa fuera de este curso en el tramo
+    let g = '', donde = '';
+    if (pie && !otro.length && bs.some(b => b.tipo === 'CODOC' && enEste(b) && solapa(b) >= Math.min(20, dur))) g = 'PIE_CURSO';
+    else if (pie && delEquipo && !otro.length && bs.some(b => b.tipo === 'AULAREC')) g = 'PIE_AR';
+    else if (pie && delEquipo && otro.every(b => b.tipo === 'CODOC')) { g = 'DOC'; donde = otro.length ? 'con ' + [...new Set(otro.map(unidadBloque))].join(', ') : 'no lectivo'; }
+    else if (!pie && liberado.has(id) && !otro.length) g = 'DOC';
+    else if (pie && !otro.length && bs.some(b => b.tipo === 'AULAREC')) g = 'OTRO';
     if (!g) continue;
-    out.push({ id, nombre: f.nombre, grupo: g, tipo: bs.some(b => b.tipo === 'NOLECT') ? 'NOLECT' : 'AULAREC', liberado: liberado.has(id) ? 1 : 0, ensena: ensena.has(id), n: cnt[f.id] || 0 });
+    out.push({ id, nombre: f.nombre, grupo: g, tipo: liberado.has(id) ? 'LIBERADO' : bs.some(b => b.tipo === 'NOLECT') ? 'NOLECT' : 'AULAREC', liberado: liberado.has(id) && !pie ? 1 : 0, pieCurso: g === 'DOC' && pie ? 1 : 0, donde, ensena: ensena.has(id), n: cnt[f.id] || 0 });
   }
   // equipo de convivencia / orientación: disponible para tomar cursos de los ciclos indicados (columna cubre_ciclos)
   const ciclo = esEl ? 'Enseñanza Media' : curso ? ((get('cursos', curso) || {}).ciclo || '') : '';
