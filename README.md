@@ -213,7 +213,9 @@ Cada funcionario con correo en la nómina (columna `email` de `04_Funcionarios`)
 - El servidor no le envía planeación interna, correos ni horas de contrato; de las ausencias solo recibe los reemplazos que le tocan, sin motivo.
 - Solo puede escribir **sus propias reservas** de espacios (el servidor fuerza su ficha y rechaza dobles reservas y fechas pasadas).
 - Los espacios que se pueden pedir se marcan con `reservable = SI` (Ajustes → Espacios → «Se puede reservar»).
-- Administración la previsualiza con el botón **Vista docente** (selector «Ver como»).
+- Al entrar, un docente ve directamente **Mi día** (también la primera vez, aunque su rol llegue después de sincronizar).
+- Administración la abre desde **Ajustes → Vista docente** (selector «Ver como» y botón *Abrir vista docente*). Ahí también se puede
+  marcar *Abrir la app en la vista docente en este dispositivo*, para quien administra y además hace clases.
 
 ## Espacios: orden del recorrido
 

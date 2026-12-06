@@ -47,8 +47,9 @@ function render(fondo) {
   const a = document.activeElement; // una actualización de fondo (sincronización) no debe pisar lo que se está escribiendo en línea
   if (fondo === true && a && a.closest && a.closest('#view') && a.dataset.inline) { pendFondo = true; return; }
   pendFondo = false;
+  if (S.esDocente() && !DOC_RUTAS.includes(ui.view)) { ui.view = 'mi-dia'; cerrarModal(); try { history.replaceState(null, '', '#mi-dia'); } catch { } }
   const enDoc = S.esDocente() || DOC_RUTAS.includes(ui.view), NAV = enDoc ? VISTAS_DOC : VISTAS;
-  $('#nav').innerHTML = NAV.map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('') + (!S.esDocente() && !enDoc ? `<a href="#mi-dia" class="pill ghost" title="Ver la versión simplificada para docentes">Vista docente</a>` : '');
+  $('#nav').innerHTML = NAV.map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('');
   { const cfg = document.querySelector('.tools a[href="#config"]'); if (cfg) cfg.hidden = S.esDocente(); }
   $('#bnav').innerHTML = NAV.map(([k, n, i]) => `<a href="#${k}" class="${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('');
   const e = S.estado, pend = S.pendientes();
@@ -663,6 +664,10 @@ function vCfg() {
   if (ui.cfg === 'datos') {
     const e = S.estado;
     return head('Configuración', 'Datos, respaldo y conexión con Google Workspace') + tabs + `<div class="grid2">
+      <div class="card cfg-doc"><h3>${ic('user')} Vista docente</h3><p class="muted sm">Lo que ve cada docente al entrar con su correo: <b>Mi día</b>, <b>Mi semana</b>, <b>Pedir espacio</b> y <b>Permisos</b>. Elige a una persona para verla como ella.</p>
+        <div class="fld"><label for="cfg-vc">Ver como</label><select id="cfg-vc" data-c="ver-como"><option value="">${S.estado.yo ? 'Mi propia ficha' : '— Elige a una persona —'}</option>${all('funcionarios').slice().sort((a, b) => L.porApellido(a.nombre, b.nombre)).map(f => `<option value="${esc(f.id)}" ${f.id === ui.verComo ? 'selected' : ''}>${esc(nc(f.nombre))}</option>`).join('')}</select></div>
+        <a class="btn dark wide" href="#mi-dia">${ic('eye')} Abrir vista docente</a>
+        <label class="chk cfg-chk"><input type="checkbox" data-c="inicio-doc" ${inicioDoc() ? 'checked' : ''}><span>Abrir la app en la vista docente en este dispositivo (para quien también hace clases)</span></label></div>
       <div class="card"><h3>Base de datos unificada</h3><p class="muted sm">Toda la plataforma vive en <b>un solo libro .xlsx</b> (una hoja por tabla + un LEEME). Descárgalo como respaldo, edítalo en Excel si quieres y vuelve a cargarlo para sumar los cambios.</p>
         <button class="btn dark wide" data-a="exportar">Descargar base unificada (.xlsx)</button>
         ${adm() ? `<label class="btn wide filebtn">Actualizar / agregar a la base (.xlsx)<input type="file" accept=".xlsx" data-c="import" hidden></label><p class="muted sm">Agrega las filas nuevas y actualiza las que tienen el mismo id. <b>No borra nada</b>: lo que ya está en la plataforma y no viene en el archivo se conserva. Para reemplazar la base completa, carga el archivo directo en la Hoja de Google.</p>` : '<p class="tag amber">Solo un administrador puede cargar datos.</p>'}</div>
@@ -971,6 +976,7 @@ document.addEventListener('change', e => {
   if (c === 'sem') { const w = L.semanaDe(lunes()); if (w && ed()) { const { num, ...row } = w; put('semanas', { ...row, [el.dataset.k]: el.value.trim() }); toast('Guardado', 'ok'); } }
   else if (c === 'func') { ui.func = el.value; pedir(); }
   else if (c === 'ver-como') { ui.verComo = el.value; pedir(); }
+  else if (c === 'inicio-doc') { try { localStorage.setItem('sigutp:inicio-doc', el.checked ? '1' : '0'); } catch { } toast(el.checked ? 'Al abrir verás la vista docente' : 'Al abrir verás la gestión', 'ok'); }
   else if (c === 'esp-ubic') { const x = get('espacios', el.dataset.id); if (x && adm() && (x.ubicacion || '') !== el.value.trim()) { put('espacios', { ...x, ubicacion: el.value.trim() }); toast('Ubicación guardada', 'ok'); } }
   else if (el.dataset && (el.dataset.pe || el.dataset.sp || el.dataset.spm || el.dataset.spf)) { if (D.alEscribir(el)) pedir(); }
   else if (P.cambioPlan(el)) pedir();
@@ -1010,6 +1016,7 @@ function moverEsp(id, destino, paso) {
 }
 
 // ============ arranque ============
+function inicioDoc() { try { return localStorage.getItem('sigutp:inicio-doc') === '1'; } catch { return false; } }
 function ruta() { let h = location.hash.slice(1); if (h === 'espacios') { h = 'horarios'; ui.hSec = 'esp'; } ui.view = S.esDocente() ? (DOC_RUTAS.includes(h) ? h : 'mi-dia') : (VISTAS.some(v => v[0] === h) || DOC_RUTAS.includes(h) || h === 'config' || h === 'plan' || h === 'revision' ? h : 'hoy'); cerrarModal(); render(); window.scrollTo(0, 0); }
 S.cargarLocal();
 if (S.puedeEditar()) {
@@ -1043,6 +1050,7 @@ document.addEventListener('click', e => {
 $('#dl-func').innerHTML = listaFunc();
 $('#brand').textContent = CFG.COLEGIO || 'SIG-UTP';
 { const g = document.querySelector('.tools a[href="#config"] .ic'); if (g) g.innerHTML = ic('gear'); } // engranaje también en la página servida por Apps Script
+if (!location.hash && inicioDoc() && !S.esDocente()) try { history.replaceState(null, "", "#mi-dia"); } catch { }
 ruta();
 if (S.nube) { if (!S.modoGAS) S.iniciarGoogle($('#gbtn'), () => { $('#login').hidden = true; S.sincronizar(); }); if (S.sesionValida()) S.sincronizar(); }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });

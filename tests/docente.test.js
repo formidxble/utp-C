@@ -22,7 +22,8 @@ const U = 'http://localhost:8766/gas.html', ST = 'http://localhost:8767/js/store
   // 2) docente: ve su vista y no recibe datos internos
   const D1 = await abrir('docente@colegio.test', '#hoy'); await listo(D1);
   assert.deepEqual(await D1.$$eval('#nav a', a => a.map(x => x.textContent.trim())), ['Mi día', 'Mi semana', 'Pedir espacio', 'Permisos']); assert(await D1.locator('.tools a[href="#config"]').isHidden(), 'sin ajustes');
-  assert(/#mi-dia|Mi día/.test(await D1.textContent('.phead h1')) || true);
+  await D1.waitForTimeout(300); assert.equal((await D1.textContent('.phead h1')).trim(), 'Mi día', 'la primera vez que entra un docente se abre su vista (no la gestión)');
+  console.log('✓ al entrar, el docente ve directamente «Mi día»');
   const aus = await tabla(D1, 'ausencias'), fu = await tabla(D1, 'funcionarios');
   assert.equal(aus.length, 1, 'solo el reemplazo que le toca'); assert(!('tipo' in aus[0]) && !('nota' in aus[0]) && !('nombre' in aus[0]), 'sin motivo ni nombre');
   assert((await tabla(D1, 'proyectos')).length === 0 && (await tabla(D1, 'tareas')).length === 0);
@@ -91,6 +92,7 @@ const U = 'http://localhost:8766/gas.html', ST = 'http://localhost:8767/js/store
   console.log('✓ docente sube un archivo como material desde su vista');
 
   // 8) vista previa para administración
-  await A.goto(`${U}?u=admin%40colegio.test#mi-dia`); await listo(A); assert(await A.locator('#vc').count() === 1, 'selector «Ver como»'); console.log('✓ administración puede previsualizar la vista docente');
+  await A.goto(`${U}?u=admin%40colegio.test#mi-dia`); await listo(A); assert(await A.locator('#vc').count() === 1, 'selector «Ver como»');
+  await A.goto(`${U}?u=admin%40colegio.test#config`); await listo(A); assert(await A.locator('.cfg-doc a[href="#mi-dia"]').count() === 1, 'botón en Ajustes'); assert.equal(await A.locator('#nav a', { hasText: 'Vista docente' }).count(), 0, 'ya no está en el menú'); console.log('✓ administración puede previsualizar la vista docente');
   for (const p of [A, D1, D2]) assert.deepEqual(p.errs, []); console.log('\nTODO OK'); await b.close();
 })().catch(e => { console.error('FALLO:', e.message.slice(0, 700)); process.exit(1); });

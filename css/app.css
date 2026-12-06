@@ -458,3 +458,5 @@ h4.cob-g.g-celeste { color: #0b5d75; }
 }
 .card.dc-prev { align-items: center; padding: 12px 16px; } .dc-prev .tag { align-self: center; }
 @media (max-width: 760px) { .dc-prev { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; } .dc-prev .fld { grid-column: 1 / -1; grid-row: 2; min-width: 0; } .dc-prev .tag { grid-row: 1; justify-self: start; } .dc-prev .btn { grid-row: 1; grid-column: 2; padding: 6px 12px; min-height: 34px; font-size: 13px; } }
+.cfg-doc h3 { display: flex; align-items: center; gap: 8px; } .cfg-doc .fld { margin: 10px 0; } .cfg-doc .btn { margin-bottom: 10px; }
+.cfg-chk { border-color: var(--line); background: var(--soft); color: var(--text); font-size: 13.5px; } .cfg-chk input { accent-color: var(--navy); }
