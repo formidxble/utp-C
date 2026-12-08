@@ -201,6 +201,12 @@ node tests/docente.test.js Base_Unificada.xlsx   # vista docente en el servidor 
 ```
 (requieren Playwright).
 
+**Velocidad** (datos sintéticos con el volumen real; no necesitan planillas del colegio). Ver `docs/revision-velocidad-2026-12.md`:
+```bash
+node tests/perf/medir.js resultados.json             # computador y teléfono: carga, Hoy, asignar, Semana, Horarios, docente y sincronización
+node tests/perf/escritura.test.js <carpeta versión anterior>  # Code.gs escribe solo filas cambiadas y la Hoja queda idéntica
+```
+
 ## Vista para docentes y asistentes
 
 Cada funcionario con correo en la nómina (columna `email` de `04_Funcionarios`) entra como **docente**; también se puede dar el rol en la hoja `usuarios`

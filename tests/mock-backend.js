@@ -2,15 +2,15 @@
 // Sirve la app en http://localhost:8766 con la API en /exec. SOLO PARA PRUEBAS.
 const http = require('http'), fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..'), CID = 'test-client.apps.googleusercontent.com';
-const sheets = {}, props = {}, cache = {}, respaldos = [], archivos = []; let usuarioGAS = ''; // cuenta "con sesión de Google" en el modo Apps Script let actualizado = Date.now(); // fecha de modificación simulada del archivo en Drive
+const sheets = {}, props = {}, cache = {}, respaldos = [], archivos = [], uso = { leidas: 0, escritas: 0, peticiones: 0 }; // uso: celdas leídas/escritas (para medir el costo en Apps Script) let usuarioGAS = ''; // cuenta "con sesión de Google" en el modo Apps Script let actualizado = Date.now(); // fecha de modificación simulada del archivo en Drive
 function Sheet(name) { this.name = name; this.d = []; }
 Sheet.prototype = {
   getName() { return this.name; }, getLastRow() { return this.d.length; }, getLastColumn() { return this.d[0] ? this.d[0].length : 0; }, getMaxRows() { return Math.max(this.d.length, 1000); }, getMaxColumns() { return 26; },
   setFrozenRows() { }, insertRowsAfter() { }, insertColumnsAfter() { }, appendRow(r) { this.d.push(r.map(String)); }, deleteRow(n) { this.d.splice(n - 1, 1); },
   getDataRange() { return this.getRange(1, 1, this.d.length, this.getLastColumn()); },
   getRange(r, c, nr, nc) { const s = this; return { setFontWeight() { return this; }, setNumberFormat() { return this; },
-    setValues(v) { actualizado = Date.now(); for (let i = 0; i < v.length; i++) { s.d[r - 1 + i] = s.d[r - 1 + i] || []; for (let j = 0; j < v[i].length; j++) { let x = String(v[i][j]); if (/^[=+]/.test(x)) throw new Error('FORMULA SIN SANEAR: ' + x); s.d[r - 1 + i][c - 1 + j] = x.replace(/^'/, ''); } } return this; }, // Sheets oculta el apóstrofo inicial
-    getDisplayValues() { const o = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push((s.d[r - 1 + i] || [])[c - 1 + j] || ''); o.push(row); } return o; }, getSheet() { return s; }, getRow() { return r; }, getNumRows() { return nr; } }; }
+    setValues(v) { actualizado = Date.now(); uso.escritas += v.length * (v[0] || []).length; for (let i = 0; i < v.length; i++) { s.d[r - 1 + i] = s.d[r - 1 + i] || []; for (let j = 0; j < v[i].length; j++) { let x = String(v[i][j]); if (/^[=+]/.test(x)) throw new Error('FORMULA SIN SANEAR: ' + x); s.d[r - 1 + i][c - 1 + j] = x.replace(/^'/, ''); } } return this; }, // Sheets oculta el apóstrofo inicial
+    getDisplayValues() { uso.leidas += nr * nc; const o = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push((s.d[r - 1 + i] || [])[c - 1 + j] || ''); o.push(row); } return o; }, getSheet() { return s; }, getRow() { return r; }, getNumRows() { return nr; } }; }
 };
 const ss = { getId: () => 'hoja-prueba', getName: () => 'Hoja de prueba', getSheetByName: n => sheets[n] || null, insertSheet: n => sheets[n] = new Sheet(n) };
 const sandbox = { console, JSON, Date, Math, String, Number, Object, Array, encodeURIComponent,
@@ -30,11 +30,15 @@ if (process.env.PREFILL) { // como la Hoja real: pestañas con datos, sin column
   const ev = ss.insertSheet('02_Eventos_Calendario'); ev.d = [['id', 'fecha', 'titulo', 'hora', 'mensual', 'seccion', 'especial', 'detalle', 'jornada', 'area', 'cursos', 'espacio_id', 'responsable', 'origen'], ['EV-A', '2026-11-12', 'SIMCE 2° medio', '', 'SI', 'ESTUDIANTES', 'NO', '== E. Media\n08:00 | 2° A | Ingreso |', 'MANANA', 'UTP', '', '', '', 'Calendario anual'], ['EV-B', '2026-11-13', 'Feriado', '', 'SI', 'ESTUDIANTES', 'SI', '', 'AMBAS', 'UTP', '', '', '', 'Calendario anual']];
   ss.insertSheet('VISTA_NOVIEMBRE').d = [['NOVIEMBRE']]; }
 sandbox.instalar(); props.GOOGLE_CLIENT_ID = CID;
+if (process.env.DATOS) { // mediciones: planilla precargada con un JSON { tabla: [filas] } (p. ej. tests/perf/datos.js)
+  const D = JSON.parse(fs.readFileSync(process.env.DATOS, 'utf8'));
+  for (const t in sandbox.TABLAS) { const h = sheets[sandbox.HOJAS[t]]; if (!h || !Array.isArray(D[t])) continue; for (const r of D[t]) h.d.push(h.d[0].map(k => k === '_rev' ? '1' : String(r[k] ?? ''))); }
+}
 sheets.usuarios.appendRow(['editor@colegio.test', 'editor', '']); sheets.usuarios.appendRow(['lector@colegio.test', 'lector', '']);
 sheets.usuarios.appendRow(['docente@colegio.test', 'docente', '', 'F28']); sheets.usuarios.appendRow(['docente2@colegio.test', 'docente', '', 'F33']); sheets.usuarios.appendRow(['sinficha@colegio.test', 'docente', '', '']);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 http.createServer((req, res) => {
-  if (req.url === '/exec' && req.method === 'POST') { let b = ''; req.on('data', c => b += c); req.on('end', () => { const out = sandbox.doPost({ postData: { contents: b } }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(out.t); }); return; }
+  if (req.url === '/exec' && req.method === 'POST') { let b = ''; req.on('data', c => b += c); req.on('end', () => { uso.peticiones++; const out = sandbox.doPost({ postData: { contents: b } }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(out.t); }); return; }
   if (req.url === '/__tarea-externa' && req.method === 'POST') { // tarea escrita por la API de Sheets (fuera de la app)
     let b = ''; req.on('data', c => b += c); req.on('end', () => { const row = JSON.parse(b), h = sheets['11_Tareas']; h.d.push(h.d[0].map(k => String(row[k] ?? ''))); actualizado = Date.now() + 20000; res.end('ok'); }); return; }
   // Modo Apps Script: la página "index" (servida aquí, en otro origen) carga la app desde el sitio estático (STATIC)
@@ -52,10 +56,11 @@ http.createServer((req, res) => {
     const h = sheets['03_Ausencias_Reemplazos'], c = h.d[0], fila = c.map(k => ({ id: 'AU-SIL-1', fecha: '2026-03-16', hasta: '2026-03-16', nombre: 'Persona Planilla', tipo: 'ADMINISTRATIVO', jornada: 'AMBAS' }[k] || ''));
     h.d.push(fila); res.end('ok'); return; }
   if (req.url === '/__archivos') { res.end(JSON.stringify(archivos.map(a => ({ nombre: a.nombre, tipo: a.tipo, n: a.bytes.length })))); return; }
+  if (req.url === '/__uso') { res.end(JSON.stringify(uso)); uso.leidas = uso.escritas = uso.peticiones = 0; return; }
   if (req.url === '/__respaldos') { res.end(JSON.stringify(respaldos)); return; }
   if (req.url === '/__sheet') { res.end(JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.d])))); return; }
   let f = req.url.split('?')[0]; if (f === '/') f = '/index.html';
   if (f === '/config.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(`window.SIG_CONFIG={API_URL:'/exec',GOOGLE_CLIENT_ID:'${CID}',COLEGIO:'Colegio de Prueba',ANIO:2026};`); }
   const fp = path.join(ROOT, path.normalize(f)); if (!fp.startsWith(ROOT) || !fs.existsSync(fp)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' }); res.end(fs.readFileSync(fp));
-}).listen(8766, () => console.log('mock listo en http://localhost:8766'));
+}).listen(+process.env.PORT || 8766, () => console.log('mock listo en http://localhost:' + (+process.env.PORT || 8766)));

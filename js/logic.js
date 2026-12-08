@@ -1,5 +1,34 @@
 // Lógica de dominio pura (sin DOM): fechas, semanas lectivas, bloques, cobertura.
-import { all, get } from './store.js';
+import { all, get, version, versionDe } from './store.js';
+
+// ---------- memoria de cálculos ----------
+// Los resultados se guardan mientras los datos no cambien (store.version()): «Hoy» pide candidatos, tramos y usos de cada
+// ausencia muchas veces por redibujo, y antes cada consulta recorría todos los bloques y ausencias y volvía a leer el JSON de
+// cada cobertura. Con cualquier cambio de datos (put, del, bulk, sincronización) la memoria se vacía.
+let memoVer = -1; const memo = new Map();
+const tminMemo = new Map(); // tmin(): las horas son pocas («08:00», «13:45»…) y se convierten una sola vez
+function recordar(clave, f) {
+  const v = version(); if (v !== memoVer) { memo.clear(); memoVer = v; }
+  if (memo.has(clave)) return memo.get(clave);
+  const r = f(); memo.set(clave, r); return r;
+}
+/** Igual que recordar(), pero solo se vacía cuando cambia la tabla `t` (p. ej. los índices de bloques sobreviven a una asignación). */
+const memoT = new Map();
+function recordarTabla(t, clave, f) { const v = versionDe(t), m = memoT.get(clave); if (m && m.v === v) return m.r; const r = f(); memoT.set(clave, { v, r }); return r; }
+const agrupar = (m, k, x) => { const l = m.get(k); if (l) l.push(x); else m.set(k, [x]); };
+/** Bloques por persona y día («F12|3»), en el mismo orden de la tabla. */
+const bloquesPorFuncDia = () => recordarTabla('bloques', 'b:fd', () => { const m = new Map(); for (const b of all('bloques')) if (b.func_id) agrupar(m, b.func_id + '|' + +b.dia, b); return m; });
+/** Bloques por día de la semana (1–5), en el mismo orden de la tabla. */
+const bloquesPorDia = () => recordarTabla('bloques', 'b:d', () => { const m = new Map(); for (const b of all('bloques')) agrupar(m, +b.dia, b); return m; });
+/** Bloques por curso («c:2° MEDIO A») y por electivo («e:E1·Física»), en el mismo orden de la tabla. */
+const bloquesPorUnidad = () => recordarTabla('bloques', 'b:u', () => { const m = new Map(); for (const b of all('bloques')) { if (b.curso_id) agrupar(m, 'c:' + b.curso_id, b); const e = electivoDe(b); if (e) agrupar(m, 'e:' + e, b); } return m; });
+/** Cobertura ya leída, SOLO para consultar (no modificar): se vuelve a leer únicamente si cambia el texto. Para editar, usar cob(). */
+const cobLeida = new WeakMap();
+function cobL(a) {
+  const s = a.cobertura, c = cobLeida.get(a); if (c && c.s === s) return c.o;
+  let o; try { o = s ? JSON.parse(s) : {}; } catch { o = {}; }
+  cobLeida.set(a, { s, o }); return o;
+}
 
 export const DIAS = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -38,7 +67,7 @@ export const INSPECTORIA = 'Inspectoría + Guía pedagógica';
 export const NO_REQUIERE = 'No requiere'; // el tramo no necesita reemplazo (p. ej., curso en salida): no aparece en el parte diario
 
 // ---------- tiempo ----------
-export function tmin(s) { const m = /^(\d{1,2}):(\d{2})/.exec(String(s || '')); return m ? +m[1] * 60 + +m[2] : NaN; }
+export function tmin(s) { const k = String(s || ''); let v = tminMemo.get(k); if (v === undefined) { const m = /^(\d{1,2}):(\d{2})/.exec(k); v = m ? +m[1] * 60 + +m[2] : NaN; if (tminMemo.size > 5000) tminMemo.clear(); tminMemo.set(k, v); } return v; }
 export function hhmm(s) { const m = /^(\d{1,2}):(\d{2})/.exec(String(s || '')); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; }
 const p2 = n => String(n).padStart(2, '0');
 export function iso(d) { return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()); }
@@ -86,7 +115,7 @@ export function generarSemanas(anio) { // año escolar base: 1er lunes de marzo,
 
 // ---------- ausencias y cobertura (Módulo 2) ----------
 export function ausActiva(a, fecha) { return a.fecha <= fecha && fecha <= (a.hasta || a.fecha); }
-export function ausenciasDe(fecha) { return all('ausencias').filter(a => ausActiva(a, fecha)); }
+export function ausenciasDe(fecha) { return recordar('aus|' + fecha, () => all('ausencias').filter(a => ausActiva(a, fecha))).slice(); }
 export function cob(a) { try { return a.cobertura ? JSON.parse(a.cobertura) : {}; } catch { return {}; } }
 // Tramo de una ausencia: AMBAS | MANANA | TARDE (desde las 14:00) | "HH:MM-HH:MM" (por horas).
 export const RE_HORAS = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/;
@@ -100,8 +129,8 @@ export function textoTramo(j) { const m = RE_HORAS.exec(j || ''); return m ? `de
 /** Bloques lectivos que quedan sin docente por una ausencia en una fecha. */
 export function afectados(a, fecha) {
   if (!a.func_id || dow(fecha) > 5) return [];
-  const d = dow(fecha), c = cob(a);
-  return all('bloques').filter(b => b.func_id === a.func_id && +b.dia === d && b.tipo === 'CLASE' && enJornada(a.jornada, b.ini, b.fin) && !cursoSinClases(b.curso_id, fecha, b.ini, b.fin))
+  const d = dow(fecha), c = cobL(a);
+  return (bloquesPorFuncDia().get(a.func_id + '|' + d) || []).filter(b => b.tipo === 'CLASE' && enJornada(a.jornada, b.ini, b.fin) && !cursoSinClases(b.curso_id, fecha, b.ini, b.fin))
     .sort((x, y) => tmin(x.ini) - tmin(y.ini))
     .map(b => ({ b, key: fecha + '|' + b.id, cod: bloqueDe(b.ini, b.fin), cubre: cubreDe(c, fecha + '|' + b.id, b) }));
 }
@@ -138,7 +167,7 @@ export function materiales(s) { try { return s && s.materiales ? JSON.parse(s.ma
 export const notaMaterial = m => m ? ['Material: ' + (String(m.t || '').trim() || 'ver archivo'), ...(m.a || []).map(x => `${x.n}: ${x.u}`), m.l ? m.l : ''].filter(Boolean).join(' · ') : '';
 // ---------- cursos sin clases (salidas, cierre anticipado de año, etc.) ----------
 /** ¿El curso no tiene clases ese día y a esa hora? (tabla suspensiones: fecha, hasta, cursos "4° MEDIO A,4° MEDIO B", jornada, motivo) */
-export function suspensionesDe(fecha) { return all('suspensiones').filter(x => x.fecha <= fecha && fecha <= (x.hasta || x.fecha)); }
+export function suspensionesDe(fecha) { return recordar('susp|' + fecha, () => all('suspensiones').filter(x => x.fecha <= fecha && fecha <= (x.hasta || x.fecha))).slice(); }
 export function cursoSinClases(curso, fecha, ini, fin) {
   if (!curso) return null;
   return suspensionesDe(fecha).find(x => String(x.cursos || '').split(',').map(c => c.trim()).includes(curso) && enJornada(x.jornada, ini, fin || ini)) || null;
@@ -151,7 +180,7 @@ export function tramos(a, fecha) {
     if (t && t.fin === x.b.ini && (t.b.curso_id || '') === (x.b.curso_id || '') && t.b.detalle === x.b.detalle) { t.fin = x.b.fin; t.xs.push(x); t.cod2 = x.cod; continue; }
     out.push({ b: x.b, ini: x.b.ini, fin: x.b.fin, xs: [x], cod: x.cod, cod2: '' });
   }
-  const cb = cob(a);
+  const cb = cobL(a);
   for (const t of out) { t.nota = cb['n|' + t.xs[0].key] || ''; const cs = [...new Set(t.xs.map(x => x.cubre))]; t.keys = t.xs.map(x => x.key).join(','); t.cubre = cs.length === 1 ? cs[0] : ''; t.parcial = cs.length > 1; t.codigo = t.cod + (t.cod2 ? '–' + t.cod2 : ''); }
   return out;
 }
@@ -186,15 +215,17 @@ function juntarTramos(items) {
   return out;
 }
 const hhmmM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-export function usosDe(fecha, A, B, opt = {}) {
-  const out = [], d = dow(fecha);
-  for (const a of ausenciasDe(fecha)) { if (a.id === opt.excluirAus) continue;
-    for (const x of afectados(a, fecha)) if (x.cubre && tmin(x.b.ini) < B && tmin(x.b.fin) > A) out.push({ id: idPersona(x.cubre), k: `Ya cubre a ${nombreCorto(a.func_id || a.nombre)} en ${unidadBloque(x.b) || 'otro curso'}`, a: tmin(x.b.ini), b: tmin(x.b.fin) }); }
-  for (const m of rutinaDe(fecha)) if (m.participantes_ids && tmin(m.ini) < B && tmin(m.fin) > A) for (const pid of String(m.participantes_ids).split(',')) out.push({ id: pid.trim(), k: m.titulo, a: tmin(m.ini), b: tmin(m.fin) });
-  for (const r of all('reservas')) if (r.fecha === fecha && r.func_id && tmin(r.ini) < B && tmin(r.fin) > A) out.push({ id: r.func_id, k: `Reserva: ${r.actividad || r.asignatura || 'espacio'} ${r.curso_id || r.grupo || ''}`.replace(/\s+/g, ' ').trim(), a: tmin(r.ini), b: tmin(r.fin) });
-  for (const e of eventosDe(fecha)) if (e.responsable && /\d{1,2}:\d{2}/.test(e.hora || '')) { const [a, b] = rangoHoras(e); if (a < B && b > A) out.push({ id: idPersona(e.responsable), k: `Actividad: ${e.titulo}`, a, b }); }
+export function usosDe(fecha, A, B, opt = {}) { return usosDelDia(fecha, opt.excluirAus).filter(u => u.a < B && u.b > A); }
+/** Todos los usos del día (sin filtrar por tramo), recordados por fecha: usosDe solo filtra por horario. */
+function usosDelDia(fecha, excluirAus) { return recordar('usos|' + fecha + '|' + typeof excluirAus + ':' + excluirAus, () => {
+  const out = [];
+  for (const a of ausenciasDe(fecha)) { if (a.id === excluirAus) continue;
+    for (const x of afectados(a, fecha)) if (x.cubre) out.push({ id: idPersona(x.cubre), k: `Ya cubre a ${nombreCorto(a.func_id || a.nombre)} en ${unidadBloque(x.b) || 'otro curso'}`, a: tmin(x.b.ini), b: tmin(x.b.fin) }); }
+  for (const m of rutinaDe(fecha)) if (m.participantes_ids) for (const pid of String(m.participantes_ids).split(',')) out.push({ id: pid.trim(), k: m.titulo, a: tmin(m.ini), b: tmin(m.fin) });
+  for (const r of all('reservas')) if (r.fecha === fecha && r.func_id) out.push({ id: r.func_id, k: `Reserva: ${r.actividad || r.asignatura || 'espacio'} ${r.curso_id || r.grupo || ''}`.replace(/\s+/g, ' ').trim(), a: tmin(r.ini), b: tmin(r.fin) });
+  for (const e of eventosDe(fecha)) if (e.responsable && /\d{1,2}:\d{2}/.test(e.hora || '')) { const [a, b] = rangoHoras(e); out.push({ id: idPersona(e.responsable), k: `Actividad: ${e.titulo}`, a, b }); }
   return out;
-}
+}); }
 /** ¿Está ocupada la persona en ese tramo? Devuelve la lista de motivos (vacía si está libre).
  * opt.excluirAus: ausencia que se está editando (sus propios reemplazos no cuentan).
  * opt.unidad: curso (o electivo) que se va a cubrir: la co-docencia en ese mismo curso no cuenta como ocupación. */
@@ -203,7 +234,7 @@ export function conflictosPersona(valor, fecha, ini, fin, opt = {}) {
   const A = tmin(ini), B = tmin(fin), d = dow(fecha), out = [];
   for (const a of ausenciasDe(fecha)) if (a.func_id === id && a.id !== opt.excluirAus && enJornada(a.jornada, ini, fin)) out.push(`Está ausente (${AUS_TIPOS[a.tipo] || a.tipo})`);
   const items = [];
-  for (const b of all('bloques')) if (b.func_id === id && +b.dia === d && tmin(b.ini) < B && tmin(b.fin) > A && !LIBRES.has(b.tipo)) {
+  for (const b of bloquesPorFuncDia().get(id + '|' + d) || []) if (tmin(b.ini) < B && tmin(b.fin) > A && !LIBRES.has(b.tipo)) {
     if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) continue; // su curso no tiene clases: está libre
     if (opt.unidad && b.tipo === 'CODOC' && unidadBloque(b) === opt.unidad) continue; // PIE que ya está en ese mismo curso: no está ocupada
     items.push({ k: `${b.tipo === 'CLASE' ? 'Clase' : (TIPOS[b.tipo] || {}).n || b.tipo}${b.curso_id ? ' ' + b.curso_id : ''}${b.detalle ? ' · ' + String(b.detalle).split('·').pop().trim().slice(0, 40) : ''}`, a: tmin(b.ini), b: tmin(b.fin) });
@@ -219,11 +250,11 @@ export function choquesBloque(b) {
     .map(o => `${(TIPOS[o.tipo] || {}).n || o.tipo}${o.curso_id ? ' ' + o.curso_id : ''} (${DIA3(+o.dia)} ${o.ini}–${o.fin})`);
 }
 /** Conteo de reemplazos realizados por persona en el mes (equidad). */
-export function conteoMes(fecha) {
-  const mes = fecha.slice(0, 7), n = {};
-  for (const a of all('ausencias')) { const c = cob(a); for (const k in c) if (k.slice(0, 7) === mes && c[k] && c[k] !== INSPECTORIA && c[k] !== NO_REQUIERE) { const q = idPersona(c[k]); n[q] = (n[q] || 0) + 1; } }
+export function conteoMes(fecha) { const mes = fecha.slice(0, 7); return { ...recordar('cnt|' + mes, () => {
+  const n = {};
+  for (const a of all('ausencias')) { const c = cobL(a); for (const k in c) if (k.slice(0, 7) === mes && c[k] && c[k] !== INSPECTORIA && c[k] !== NO_REQUIERE) { const q = idPersona(c[k]); n[q] = (n[q] || 0) + 1; } }
   return n;
-}
+}) }; }
 // Prioridad para cubrir (colores en la app): 1 PIE que está en ese curso a esa hora (verde) · 2 PIE del curso que a esa
 // hora está en aula de recursos (amarillo) · 3 convivencia · 4 docente cuyo curso no tiene clases o PIE del curso en horas
 // no lectivas o con otro curso (rojo) · 5 otra PIE en aula de recursos (gris, solo en "Otros").
@@ -242,7 +273,7 @@ const esPIE = f => /pie/i.test(f.estamento || '') || /pie/i.test(f.departamento 
 export function equipoCurso(c) {
   const ids = [], add = x => { const q = idPersona(x); if (q && !ids.includes(q)) ids.push(q); };
   String(c.equipo_pie_ids || '').split(',').forEach(x => x.trim() && add(x.trim()));
-  for (const b of all('bloques')) if (b.curso_id === c.id && !electivoDe(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC') && b.func_id) { const f = get('funcionarios', b.func_id); if (f && esPIE(f)) add(b.func_id); }
+  for (const b of c.id ? bloquesPorUnidad().get('c:' + c.id) || [] : all('bloques')) if (b.curso_id === c.id && !electivoDe(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC') && b.func_id) { const f = get('funcionarios', b.func_id); if (f && esPIE(f)) add(b.func_id); }
   return ids;
 }
 /** Electivos de 3° y 4° medio: los cursos se desarman y el PIE acompaña al electivo completo, no a un curso.
@@ -281,7 +312,8 @@ export function cicloEn(ciclo, dia, ini, fin) {
 }
 const esUnidadElectivo = u => /^E\d·/.test(u || '');
 /** ¿Quién puede cubrir el tramo ini–fin del curso? Presentes, sin otra cobertura en ese tramo, clasificados por prioridad. */
-export function candidatos(fecha, ini, fin, curso) {
+export function candidatos(fecha, ini, fin, curso) { return recordar(`cand|${fecha}|${ini}|${fin}|${typeof curso}:${curso}`, () => calcCandidatos(fecha, ini, fin, curso)).map(x => ({ ...x })); }
+function calcCandidatos(fecha, ini, fin, curso) {
   const d = dow(fecha), A = tmin(ini), B = tmin(fin), aus = ausenciasDe(fecha), cnt = conteoMes(fecha), dur = B - A;
   const fuera = new Set(aus.filter(a => enJornada(a.jornada, ini, fin)).map(a => a.func_id).filter(Boolean));
   const ocupados = new Set(); // ya asignados a cubrir en un tramo que se traslapa
@@ -290,10 +322,12 @@ export function candidatos(fecha, ini, fin, curso) {
   const por = {}, equipo = new Set(), ensena = new Set(), liberado = new Set();
   const esEl = esUnidadElectivo(curso), uni = b => esEl ? electivoDe(b) === curso : (b.curso_id === curso && !electivoDe(b));
   const c0 = curso && !esEl ? get('cursos', curso) : null; if (c0) for (const x of equipoCurso(c0)) equipo.add(x); // PIE del curso (o del electivo)
-  for (const b of all('bloques')) {
-    if (curso && uni(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) equipo.add(b.func_id);
-    if (curso && b.tipo === 'CLASE' && (esEl ? electivoDe(b) === curso : b.curso_id === curso)) ensena.add(b.func_id); // le hace clases a ese curso (punto verde)
-    if (+b.dia !== d || tmin(b.ini) >= B || tmin(b.fin) <= A) continue;
+  if (curso) for (const b of bloquesPorUnidad().get((esEl ? 'e:' : 'c:') + curso) || []) { // bloques de este curso o electivo
+    if (uni(b) && (b.tipo === 'CODOC' || b.tipo === 'AULAREC')) equipo.add(b.func_id);
+    if (b.tipo === 'CLASE' && (esEl ? electivoDe(b) === curso : b.curso_id === curso)) ensena.add(b.func_id); // le hace clases a ese curso (punto verde)
+  }
+  for (const b of bloquesPorDia().get(d) || []) {
+    if (tmin(b.ini) >= B || tmin(b.fin) <= A) continue;
     if (b.tipo === 'CLASE' && cursoSinClases(b.curso_id, fecha, b.ini, b.fin)) { liberado.add(b.func_id); (por[b.func_id] = por[b.func_id] || []); continue; } // su curso no tiene clases: queda libre
     (por[b.func_id] = por[b.func_id] || []).push(b);
   }
@@ -326,7 +360,7 @@ export function candidatos(fecha, ini, fin, curso) {
   return out.sort((x, y) => ORDEN_G[x.grupo] - ORDEN_G[y.grupo] || x.n - y.n || porApellido(x.nombre, y.nombre));
 }
 /** Modo de reemplazo de un período: '' (por curso o por día), 'contratado' (una persona todo el período) o 'sin-reemplazo'. */
-export const modoReemp = a => cob(a)['*|modo'] || '';
+export const modoReemp = a => cobL(a)['*|modo'] || '';
 /** Resumen del día. `aus` son las ausencias que requieren gestión en «Hoy»; `sinAccion`, las resueltas para todo el período
  * (reemplazo contratado o licencia que no requiere reemplazo); `todas`, ambas (para el parte diario). */
 export function resumenDia(fecha) {
@@ -366,9 +400,9 @@ export function nombreEspacio(id) { const s = get('espacios', id); return s ? s.
 // ---------- nombres de personas: se muestran como "Primer nombre Primer apellido" y se ordenan por el primer apellido ----------
 // En la nómina los docentes vienen con los apellidos primero ("Leyton Opazo Paula Javiera") y el equipo PIE y la planilla
 // con el nombre primero ("Romina Rodríguez Lobos", "Constanza E. Véjar Labrín").
-let idxNom = null, idxRef = null, idxLen = -1, idxCorto = null, idxCortoRef = null;
+let idxNom = null, idxRef = null, idxLen = -1, idxCorto = null, idxCortoRef = null, idxVer = -1;
 function funcDeNombre(n) {
-  const fs = all('funcionarios'); if (fs !== idxRef || fs.length !== idxLen) { idxNom = new Map(fs.map(f => [norm(f.nombre), f])); idxRef = fs; idxLen = fs.length; idxCorto = null; }
+  const fs = all('funcionarios'); if (fs !== idxRef || fs.length !== idxLen || versionDe('funcionarios') !== idxVer) { idxVer = versionDe('funcionarios'); idxNom = new Map(fs.map(f => [norm(f.nombre), f])); idxRef = fs; idxLen = fs.length; idxCorto = null; }
   const k = norm(n); if (idxNom.has(k)) return idxNom.get(k);
   if (!idxCorto || idxRef !== idxCortoRef) { idxCorto = new Map(); idxCortoRef = idxRef; for (const f of fs) { const c = norm(nombreCorto(f.nombre)); idxCorto.set(c, idxCorto.has(c) ? null : f); } } // "Isabel Contreras" → su ficha si es única
   return idxCorto.get(k) || undefined;
@@ -390,7 +424,13 @@ export function persona(v) { const s = String(v || '').trim(); if (esIdF(s)) { c
 export function idPersona(v) { const s = String(v || '').trim(); if (!s || esIdF(s)) return s; const f = funcDeNombre(s); return f ? f.id : s; }
 export function nombreCorto(n) { n = persona(n); const q = partesNombre(n); return q ? `${q.nombre} ${q.apellido}` : String(n || ''); }
 /** Clave para ordenar por primer apellido (y luego primer nombre). */
-export function claveApellido(n) { n = persona(n); const q = partesNombre(n); return norm(q ? q.apellido + ' ' + q.nombre : n); }
+const claveMemo = new Map(); let claveVer = -1;
+export function claveApellido(n) {
+  if (versionDe('funcionarios') !== claveVer) { claveMemo.clear(); claveVer = versionDe('funcionarios'); }
+  const k = typeof n + ':' + n; let v = claveMemo.get(k);
+  if (v === undefined) { const p = persona(n), q = partesNombre(p); v = norm(q ? q.apellido + ' ' + q.nombre : p); claveMemo.set(k, v); }
+  return v;
+}
 export const porApellido = (a, b) => claveApellido(a).localeCompare(claveApellido(b), 'es');
 export function tituloCaso(s) { return String(s || '').toLowerCase().replace(/(^|[\s.\-/(])([a-záéíóúñ])/g, (m, a, b) => a + b.toUpperCase()); }
 

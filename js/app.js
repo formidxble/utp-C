@@ -52,14 +52,21 @@ function render(fondo) {
   $('#nav').innerHTML = NAV.map(([k, n]) => `<a href="#${k}" class="pill ${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${n}</a>`).join('');
   { const cfg = document.querySelector('.tools a[href="#config"]'); if (cfg) cfg.hidden = S.esDocente(); }
   $('#bnav').innerHTML = NAV.map(([k, n, i]) => `<a href="#${k}" class="${ui.view === k || (k === 'hoy' && ui.view === 'plan') ? 'on' : ''}">${ic(i)}<span>${n}</span></a>`).join('');
+  const v = $('#view'), y = window.scrollY;
+  if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
+  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, ...D.vistas, plan: () => P.vPlan(head), config: vCfg, revision: vRevision }[ui.view] || vHoy)();
+  window.scrollTo(0, y); firmaVista = firmaDatos();
+  cromo();
+}
+/** Lo que una vista muestra además de los datos y del estado de la interfaz: si nada de esto cambió, la vista no se redibuja. */
+let firmaVista = '';
+const firmaDatos = () => [S.version(), S.estado.rol, S.estado.yo, S.estado.email, S.estado.respaldo, L.hoy(), ui.view === 'config' ? S.pendientes() + ',' + S.estado.ultima : ''].join('|');
+/** Indicador de sincronización, aviso de sesión y pantalla de ingreso (cambian con cada sincronización, la vista no). */
+function cromo() {
   const e = S.estado, pend = S.pendientes();
   const st = { local: ['Modo local', 'gray'], ok: ['Sincronizado', 'green'], sincronizando: ['Sincronizando…', 'blue'], pendiente: ['Conectando…', 'blue'], offline: ['Sin conexión', 'amber'], error: ['Error de sincronización', 'pink'], sesion: ['Inicia sesión', 'amber'] }[e.sync];
   $('#sync').innerHTML = `<span class="dot ${st[1]}"></span><span class="lbl">${st[0]}${pend && S.nube ? ` · ${pend}` : ''}</span>`;
   $('#sync').title = e.error || (e.email ? e.email + ' · ' + e.rol : '');
-  const v = $('#view'), y = window.scrollY;
-  if (!all('funcionarios').length && ui.view !== 'config') v.innerHTML = vacio();
-  else v.innerHTML = ({ hoy: vHoy, semana: vSemana, calendario: vCal, horarios: vHorarios, ...D.vistas, plan: () => P.vPlan(head), config: vCfg, revision: vRevision }[ui.view] || vHoy)();
-  window.scrollTo(0, y);
   $('#login').hidden = !(S.nube && !S.sesionValida() && !S.estado.rol);
   $('#banner').innerHTML = S.nube && !S.sesionValida() && S.estado.rol ? `<div class="banner">${ic('alert')} Sesión expirada: ves la copia guardada en este dispositivo. <button class="btn sm" data-a="relogin">Iniciar sesión</button></div>` : (e.sync === 'error' && e.error ? `<div class="banner pink">${ic('alert')} ${esc(e.error)}</div>` : '');
 }
@@ -1030,16 +1037,24 @@ if (S.puedeEditar()) {
   }
 }
 /** Corrige la base ya cargada (una vez, al abrir o al recibir datos de la nube): salas de mañana y tarde que son la misma. */
-let migrandoSalas = false, tSalas = 0;
+let migrandoSalas = false, tSalas = 0, verSalas = -1;
 function migrarSalas() {
-  if (!S.esAdmin() || migrandoSalas) return;
+  if (!S.esAdmin() || migrandoSalas || S.version() === verSalas) return; // sin cambios de datos desde la última revisión: nada que unificar
+  verSalas = S.version();
   const u = L.unificarSalas({ espacios: all('espacios'), bloques: all('bloques'), cursos: all('cursos'), matriz: all('matriz'), eventos: all('eventos') }); if (!u) return;
   migrandoSalas = true;
   try { S.bulk('espacios', u.espacios); for (const t in u.refs) if (u.refs[t].length) S.bulk(t, u.refs[t]); for (const id of u.borrar) S.del('espacios', id); } finally { migrandoSalas = false; }
   toast(`Salas unificadas: ${u.borrar.length} duplicados de mañana/tarde pasan a ser una sola sala`, 'ok');
 }
 migrarSalas();
-S.onChange(() => { if (!migrandoSalas) { clearTimeout(tSalas); tSalas = setTimeout(migrarSalas, 300); } $('#dl-func').innerHTML = listaFunc(); pedir(true); });
+// Cada cambio de datos o de estado de la sincronización avisa aquí. La sincronización de fondo (cada 40 s) avisa al empezar y al
+// terminar aunque no llegue nada nuevo: en ese caso solo se actualiza el indicador, sin redibujar la vista (en teléfonos tomaba ~0,3 s cada vez).
+let verFunc = -1;
+S.onChange(() => {
+  if (!migrandoSalas) { clearTimeout(tSalas); tSalas = setTimeout(migrarSalas, 300); }
+  if (S.versionDe('funcionarios') !== verFunc) { verFunc = S.versionDe('funcionarios'); $('#dl-func').innerHTML = listaFunc(); } // la lista de nombres solo cambia con la nómina
+  if (firmaDatos() === firmaVista && !pendFondo) cromo(); else pedir(true);
+});
 window.addEventListener('hashchange', ruta);
 // Enlaces internos (#vista): se navega dentro de esta misma página. Con <base> (app servida por Apps Script) un href="#x"
 // apuntaría a GitHub Pages y sacaría al usuario de la versión conectada a la Hoja.
@@ -1047,7 +1062,7 @@ document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[href^="#"]'); if (!a || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
   e.preventDefault(); const h = a.getAttribute('href'); if (location.hash !== h) location.hash = h; else ruta();
 }, true);
-$('#dl-func').innerHTML = listaFunc();
+$('#dl-func').innerHTML = listaFunc(); verFunc = S.versionDe('funcionarios');
 $('#brand').textContent = CFG.COLEGIO || 'SIG-UTP';
 { const g = document.querySelector('.tools a[href="#config"] .ic'); if (g) g.innerHTML = ic('gear'); } // engranaje también en la página servida por Apps Script
 if (!location.hash && inicioDoc() && !S.esDocente()) try { history.replaceState(null, "", "#mi-dia"); } catch { }

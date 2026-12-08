@@ -59,7 +59,7 @@ No se corrieron: `plan.test.js` (necesita otra planilla de prueba) y `features.t
 
 1. **Publicar una nueva versión del Apps Script** con el `apps-script/Code.gs` actual (Implementar → Administrar implementaciones → Editar → Nueva versión). Sin esto no funcionan las solicitudes de permiso, la subida de archivos ni el orden de espacios.
 2. Revisar los puntos de datos «no aplicado» de la sección 1 (el modo revisión ayuda).
-3. **Revisión de velocidad** (siguiente sección).
+3. **Revisión de velocidad** (siguiente sección). *Hecha el 8-dic-2026: ver `docs/revision-velocidad-2026-12.md`. Al publicar la nueva versión del Apps Script (punto 1) pegar también la página `index` actualizada.*
 
 ## 9. Pedido para el próximo chat: revisión de velocidad
 

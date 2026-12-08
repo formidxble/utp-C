@@ -32,7 +32,7 @@ var TABLAS = {
 };
 var META = ['_rev', '_del', '_por'];
 var SOLO_ADMIN = { funcionarios: 1, cursos: 1, espacios: 1, bloques: 1, matriz: 1, semanas: 1 };
-var MAX_OPS = 1500, MAX_CELDA = 30000; // celdas de hasta 30 000 caracteres (Sheets admite 50 000): coberturas y materiales en JSON
+var MAX_OPS = 1500, MAX_CELDA = 30000, MAX_TRAMOS = 25; // MAX_TRAMOS: sobre esto, la tabla se escribe completa en una llamada // celdas de hasta 30 000 caracteres (Sheets admite 50 000): coberturas y materiales en JSON
 // Datos que reciben los docentes: sin planeación interna, sin correos ni horas de contrato, y de las ausencias solo el reemplazo que les toca (sin motivo).
 var DOCENTE_NO = { proyectos: 1, tareas: 1 };
 var DOCENTE_COLS = { funcionarios: ['id', 'nombre', 'estamento', 'departamento', 'cargo'], ausencias: ['id', 'fecha', 'hasta', 'func_id', 'jornada', 'cobertura'] };
@@ -277,7 +277,7 @@ function sincronizar_(ops, since, u) {
     var head = vals[0], col = {};
     head.forEach(function (h, i) { col[h] = i; });
     if (tocada) {
-      var fila = {};
+      var fila = {}, cambiadas = {};
       for (var r = 1; r < vals.length; r++) fila[vals[r][col.id]] = r;
       tocada.forEach(function (o) {
         var r = fila[o.id];
@@ -287,12 +287,21 @@ function sincronizar_(ops, since, u) {
           TABLAS[t].forEach(function (c) { if (c !== 'id' && o.row && o.row[c] !== undefined) vals[r][col[c]] = limpiar_(o.row[c]); });
           vals[r][col._del] = '';
         }
-        vals[r][col._rev] = String(rev); vals[r][col._por] = u.email;
+        vals[r][col._rev] = String(rev); vals[r][col._por] = u.email; cambiadas[r] = 1;
       });
       if (sh.getMaxRows() < vals.length) sh.insertRowsAfter(sh.getMaxRows(), vals.length - sh.getMaxRows());
-      // getDisplayValues oculta el apóstrofo protector: se vuelve a sanear todo antes de escribir.
-      for (var w = 1; w < vals.length; w++) for (var z = 0; z < head.length; z++) vals[w][z] = limpiar_(vals[w][z]);
-      sh.getRange(1, 1, vals.length, head.length).setNumberFormat('@').setValues(vals);
+      // Solo se escriben las filas cambiadas, en tramos de filas seguidas (antes se reescribía la pestaña entera por cada cambio).
+      // Con muchos tramos dispersos (cargas masivas) se escribe la tabla completa en una sola llamada, como antes.
+      // getDisplayValues oculta el apóstrofo protector: se vuelve a sanear lo que se escribe.
+      var tramos = [];
+      Object.keys(cambiadas).map(Number).sort(function (a, b) { return a - b; }).forEach(function (r) { var t = tramos[tramos.length - 1]; if (t && r === t[1] + 1) t[1] = r; else tramos.push([r, r]); });
+      if (tramos.length > MAX_TRAMOS) {
+        for (var w = 1; w < vals.length; w++) for (var z = 0; z < head.length; z++) vals[w][z] = limpiar_(vals[w][z]);
+        sh.getRange(1, 1, vals.length, head.length).setNumberFormat('@').setValues(vals);
+      } else tramos.forEach(function (t) {
+        for (var w = t[0]; w <= t[1]; w++) for (var z = 0; z < head.length; z++) vals[w][z] = limpiar_(vals[w][z]);
+        sh.getRange(t[0] + 1, 1, t[1] - t[0] + 1, head.length).setNumberFormat('@').setValues(vals.slice(t[0], t[1] + 1));
+      });
       nuevas['REV_' + t] = String(rev);
     }
     var out = [];

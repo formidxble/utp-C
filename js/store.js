@@ -9,7 +9,13 @@ export const nube = modoGAS || !!(CFG.API_URL && CFG.GOOGLE_CLIENT_ID);
 const llamarGAS = cuerpo => new Promise((ok, no) => google.script.run.withSuccessHandler(r => { try { ok(JSON.parse(r)); } catch (e) { no(e); } }).withFailureHandler(no).api(cuerpo));
 const K = 'sigutp:';
 const db = {}, idx = {};
-let outbox = [], rev = 0, listeners = [], timer = null, syncing = false;
+let outbox = [], rev = 0, listeners = [], timer = null, syncing = false, ver = 0;
+/** Número que cambia cada vez que cambian los datos en memoria: permite a logic.js reutilizar cálculos (índices, candidatos) entre redibujos. */
+export const version = () => ver;
+const vt = {}; // versión por tabla: cambia solo cuando cambia esa tabla
+/** Versión de una tabla (p. ej. los índices de bloques no se rehacen al asignar un reemplazo). */
+export const versionDe = t => vt[t] || 0;
+const tocar = t => { ver++; vt[t] = (vt[t] || 0) + 1; };
 export const estado = { sync: nube ? 'pendiente' : 'local', error: '', rol: nube ? '' : 'admin', email: '', yo: ls_get('yo', ''), ultima: 0 };
 function ls_get(k, d) { try { const v = localStorage.getItem('sigutp:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } }
 
@@ -19,7 +25,7 @@ const ls = {
 };
 
 export function cargarLocal() {
-  for (const t of TABLES) { db[t] = ls.get('t:' + t, []); idx[t] = null; }
+  for (const t of TABLES) { db[t] = ls.get('t:' + t, []); idx[t] = null; tocar(t); }
   outbox = ls.get('outbox', []); rev = ls.get('rev', 0);
   // Primera conexión a la nube: manda la Hoja de Google. Lo acumulado en modo local no se sube (podría pisar datos más nuevos).
   if (nube && !ls.get('nube-ok', false)) { outbox = []; rev = 0; ls.set('outbox', []); ls.set('rev', 0); ls.set('nube-ok', true); }
@@ -40,8 +46,8 @@ const puede = t => puedeEditar() || ((t === 'reservas' || t === 'solicitudes') &
 export const esAdmin = () => estado.rol === 'admin';
 export function uid(p) { const a = new Uint8Array(6); crypto.getRandomValues(a); return p + '-' + Date.now().toString(36) + Array.from(a, x => x.toString(16).padStart(2, '0')).join('').slice(0, 6); }
 
-function setLocal(t, row) { const m = index(t), old = m.get(row.id); if (old) db[t][db[t].indexOf(old)] = row; else db[t].push(row); m.set(row.id, row); }
-function delLocal(t, id) { const m = index(t), old = m.get(id); if (old) { db[t].splice(db[t].indexOf(old), 1); m.delete(id); } }
+function setLocal(t, row) { tocar(t); const m = index(t), old = m.get(row.id); if (old) db[t][db[t].indexOf(old)] = row; else db[t].push(row); m.set(row.id, row); }
+function delLocal(t, id) { tocar(t); const m = index(t), old = m.get(id); if (old) { db[t].splice(db[t].indexOf(old), 1); m.delete(id); } }
 function encolar(op) { outbox = outbox.filter(o => !(o.t === op.t && o.id === op.id)); outbox.push(op); }
 function tras() { ls.set('outbox', outbox); emit(); programar(900); }
 
@@ -49,7 +55,7 @@ export function put(t, row) { if (!puede(t)) return; setLocal(t, row); persist(t
 export function del(t, id) { if (!puede(t)) return; delLocal(t, id); persist(t); encolar({ t, id, del: 1 }); tras(); }
 /** Escritura masiva. reemplazar=true elimina las filas existentes que no vengan en `rows`. */
 export function bulk(t, rows, reemplazar) {
-  if (!puedeEditar()) return;
+  if (!puedeEditar()) return; tocar(t);
   if (reemplazar) { const nuevos = new Set(rows.map(r => r.id)); for (const r of db[t]) if (!nuevos.has(r.id)) encolar({ t, id: r.id, del: 1 }); db[t] = []; idx[t] = null; }
   const pend = new Map(outbox.map((o, i) => [o.t + '|' + o.id, i]));
   for (const row of rows) { setLocal(t, row); const k = t + '|' + row.id; if (pend.has(k)) outbox[pend.get(k)] = { t, id: row.id, row }; else outbox.push({ t, id: row.id, row }); }
@@ -119,7 +125,7 @@ export async function sincronizar() {
       const completo = rev === 0; // descarga completa: lo local que no exista en la nube (y no esté pendiente) se elimina
       for (const t of TABLES) {
         const ch = j.changes[t];
-        if (completo) { db[t] = db[t].filter(r => pend.has(t + '|' + r.id)); idx[t] = null; if (!ch) { persist(t); continue; } }
+        if (completo) { db[t] = db[t].filter(r => pend.has(t + '|' + r.id)); idx[t] = null; tocar(t); if (!ch) { persist(t); continue; } }
         if (!ch || !ch.length) continue;
         for (const r of ch) { if (pend.has(t + '|' + r.id)) continue; if (r._del) delLocal(t, r.id); else { delete r._del; setLocal(t, r); } }
         persist(t);
