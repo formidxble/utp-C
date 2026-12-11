@@ -123,7 +123,7 @@ En `detalle`, las subsecciones se escriben `## E. Media` (una celda que empieza 
   de jornada, editarla o eliminarla (con *Deshacer*), y marca en amarillo los posibles duplicados del mismo día.
   **PDF carta** descarga el calendario semanal en tamaño carta apaisado para adjuntar al correo.
   **Cumpleaños de la semana**: se agregan con nombre, día y mes (hoja `09_Cumpleanos`), y salen en el boletín y el PDF.
-- **Calendario mensual:** solo actividades específicas, con su hora (si solo está en el detalle, el rango con
+- **Calendario mensual:** cada evento usa **el mismo color que en la Semana** (nota especial roja; si no, el de su sección: estudiantes azul, funcionarios amarillo pálido, externas gris); el filtro por área solo filtra. Solo actividades específicas, con su hora (si solo está en el detalle, el rango con
   "varios horarios"). La rutina semanal se puede mostrar opcionalmente con *Mostrar rutina semanal*.
 - **Semana:** ordenada como la planilla del colegio, en filas: *Actividades estudiantes*, *Actividades funcionarios*
   (incluye las reuniones fijas), *Talleres y reforzamientos*, *Reuniones y acciones externas* y *Cumpleaños*.

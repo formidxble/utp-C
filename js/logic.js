@@ -395,6 +395,8 @@ export const porApellido = (a, b) => claveApellido(a).localeCompare(claveApellid
 export function tituloCaso(s) { return String(s || '').toLowerCase().replace(/(^|[\s.\-/(])([a-záéíóúñ])/g, (m, a, b) => a + b.toUpperCase()); }
 
 // ---------- cumpleaños ----------
+/** Nombre para mostrar: el guardado en el cumpleaños (primer nombre y primer apellido); la ficha solo si no hay nombre. Nunca el código F… */
+export function nombreCumple(c) { const n = String(c.nombre || '').trim(); return n && !esIdF(n) ? nombreCorto(n) : (c.func_id && get('funcionarios', c.func_id) ? nombreCorto(c.func_id) : n || ''); }
 /** Cumpleaños entre dos fechas (inclusive), con la fecha concreta en que caen. */
 export function cumplesEntre(desde, hasta) {
   const out = []; for (let f = desde; f <= hasta; f = addDias(f, 1)) { const m = +f.slice(5, 7), d = +f.slice(8); for (const c of all('cumpleanos')) if (+c.mes === m && +c.dia === d) out.push({ ...c, fecha: f }); }
@@ -643,6 +645,7 @@ export function revisarDatos() {
   // Cumpleaños
   for (const c of all('cumpleanos')) {
     if (!(+c.dia >= 1 && +c.dia <= 31 && +c.mes >= 1 && +c.mes <= 12)) add('Cumpleaños', 'error', 'cu-fecha|' + c.id, `${c.nombre}: fecha inválida`, `${c.dia}/${c.mes}`, 'cumpleanos', c.id);
+    if (c.func_id && !get('funcionarios', c.func_id)) add('Cumpleaños', 'aviso', 'cu-ficha|' + c.id, `${c.nombre}: ficha ${c.func_id} que no existe en la nómina`, 'Vuelve a elegir el nombre en el cumpleaños para vincularlo.', 'cumpleanos', c.id);
     if (!c.func_id && !funcDeNombre(c.nombre)) add('Cumpleaños', 'info', 'cu-func|' + c.id, `${c.nombre}: no coincide con nadie de la nómina`, 'Revisa cómo está escrito el nombre.', 'cumpleanos', c.id);
   }
   // Semanas
