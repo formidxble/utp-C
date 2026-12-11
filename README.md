@@ -106,6 +106,11 @@ En `detalle`, las subsecciones se escriben `## E. Media` (una celda que empieza 
   - *Actividades funcionarios:* 0) **notas especiales** (rojo pálido), 1) **trabajo con funcionarios** (amarillo pálido), 2) **consejo de profesores** y
     **reuniones lineales** (una burbuja cada uno, con las del calendario y las fijas), 3) **reuniones de departamento** del día (una burbuja), 4) **trabajo colaborativo PIE** (rosado, una burbuja),
     5) **reuniones externas** (gris, una burbuja).
+  - *Reuniones fijas que cambian una semana:* un consejo o una reunión lineal del calendario es **la** reunión de ese día: se
+    muestra como burbuja propia con su título y sus líneas (detalle por horario), y la reunión fija del mismo tipo no se repite.
+    Para cambiar cualquier reunión fija solo un día, tócala en la Semana → *Cambiar solo el …*: se abre un evento con su título,
+    horario y sala para editar el título y agregar líneas (queda vinculado en `origen` = `Reunión fija · <id>`). *Cambiar todas las
+    semanas* (solo administración) edita la matriz fija. Dentro de las burbujas fijas el título no repite el nombre de la burbuja.
   - *Talleres y reforzamientos:* al final del día, en dos sub-filas (reforzamiento y talleres) alineadas entre días.
   Las barras de sección son finas y discretas; mandan los días de la semana. Ya no hay franja de foco / consejo /
   reunión lineal. Los talleres se nombran sin la palabra "Taller" ("Ajedrez - 2° ciclo").

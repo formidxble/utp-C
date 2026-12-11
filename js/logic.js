@@ -526,6 +526,29 @@ export function tipoReunion(m) {
   const t = norm(m.titulo);
   return /colaborativo/.test(t) ? 'PIE' : /\b(departamento|depto)\b/.test(t) ? 'DEPTO' : /\bconsejo\b/.test(t) && !/escolar/.test(t) ? 'CONSEJO' : /\blineal(es)?\b/.test(t) ? 'LINEAL' : 'GEN';
 }
+// Reuniones de la semana. Un consejo o reunión lineal del calendario (o un evento creado con «Cambiar solo este día» sobre una
+// reunión fija) es la reunión de ese día: se muestra como burbuja propia con su título y sus líneas, y la reunión fija que
+// cambia deja de mostrarse ese día. Así no aparece «una reunión dentro de otra».
+export const ORDEN_REU = [['CONSEJO', 'Consejo de profesores'], ['LINEAL', 'Reuniones lineales'], ['GEN', 'Reuniones'], ['DEPTO', 'Reuniones de departamento'], ['PIE', 'Trabajo colaborativo PIE']];
+const RE_FIJA = /^Reunión fija · (\S+)$/;
+/** Evento creado para cambiar una reunión fija solo un día: guarda en `origen` el id de esa reunión. */
+export const origenFija = m => 'Reunión fija · ' + m.id;
+export const fijaDe = e => (RE_FIJA.exec(String(e.origen || '')) || [])[1] || '';
+/** { otros: eventos de funcionarios que no son reuniones, reu: [{ e, tipo, fija }], fijas: reuniones fijas que siguen ese día } */
+export function reunionesDia(fecha, evs) {
+  const fijas = rutinaDe(fecha, { REUNION_FIJA: 1 }), quitadas = new Set(), otros = [], reu = [];
+  for (const e of (evs || eventosDe(fecha)).filter(e => seccionDe(e) === 'FUNCIONARIOS' && !esEspecial(e))) {
+    const m0 = fijas.find(m => m.id === fijaDe(e)), tipo = m0 ? tipoReunion(m0) : tipoReunion(e);
+    if (!m0 && tipo !== 'CONSEJO' && tipo !== 'LINEAL') { otros.push(e); continue; }
+    let cambia = m0 ? [m0] : fijas.filter(m => tipoReunion(m) === tipo);
+    if (!m0 && cambia.length > 1 && /\d:\d\d/.test(e.hora || '')) { const [a, b] = rangoHoras(e), cruza = cambia.filter(m => tmin(m.ini) < b && tmin(m.fin) > a); if (cruza.length) cambia = cruza; }
+    cambia.forEach(m => quitadas.add(m.id)); reu.push({ e, tipo, fija: cambia[0] || null });
+  }
+  return { otros, reu, fijas: fijas.filter(m => !quitadas.has(m.id)) };
+}
+const QUITA_REU = { CONSEJO: /^consejo\s+de\s+profesores\s*[-–:]?\s*/i, LINEAL: /^reuni[oó]n\s+lineal\s*[-–:]?\s*/i, DEPTO: /^reuni[oó]n\s+(de\s+)?(departamento|depto\.?)\s+/i, PIE: /^trabajo colaborativo pie\s*[-–:]?\s*/i };
+/** Título de una reunión fija dentro de su burbuja, sin repetir el nombre de la burbuja («Consejo de Profesores 2° Ciclo» → «2° Ciclo»). */
+export function tituloFija(m) { const q = QUITA_REU[tipoReunion(m)], t = q ? String(m.titulo || '').replace(q, '').trim() : ''; return t || String(m.titulo || ''); }
 /** Nombre de taller sin la palabra "Taller(es) (de)" al comienzo: "Taller Ajedrez - 2° ciclo" → "Ajedrez - 2° ciclo". */
 export const sinTaller = t => String(t || '').replace(/^\s*taller(?:es)?\s+(de\s+)?/i, '').trim();
 

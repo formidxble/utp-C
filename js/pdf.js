@@ -46,8 +46,11 @@ export async function pdfSemana(l) {
     if (barra === 'ESTUDIANTES') {
       return [...notas('ESTUDIANTES'), ...grupo('cum', 'FELIZ CUMPLEAÑOS', cum.filter(c => i === 4 ? c.fecha >= f : c.fecha === f).map(c => ({ b: '', x: txt(L.nombreCumple(c)) + (L.dow(c.fecha) > 5 ? ` (${L.DIAS[L.dow(c.fecha)].slice(0, 3).toLowerCase()} ${+c.dia})` : '') }))),
         ...de('ESTUDIANTES').map(e => burbuja('est', e))]; }
-    const reu0 = L.rutinaDe(f, { REUNION_FIJA: 1 }), grupoEv = t => evs.filter(e => L.seccionDe(e) === 'FUNCIONARIOS' && !L.esEspecial(e) && L.tipoReunion(e) === t).flatMap(deEv);
-    return [...notas('FUNCIONARIOS'), ...de('FUNCIONARIOS').filter(e => L.tipoReunion(e) === 'GEN' || L.tipoReunion(e) === 'DEPTO' || L.tipoReunion(e) === 'PIE').map(e => burbuja('func', e)), ...grupo('func', 'Consejo de profesores', [...grupoEv('CONSEJO'), ...reu0.filter(m => L.tipoReunion(m) === 'CONSEJO').map(m => deMat(m))]), ...grupo('func', 'Reuniones lineales', [...grupoEv('LINEAL'), ...reu0.filter(m => L.tipoReunion(m) === 'LINEAL').map(m => deMat(m))]), ...(reu => [...grupo('func', 'Reuniones', reu.filter(m => L.tipoReunion(m) === 'GEN').map(m => deMat(m))), ...grupo('func', 'Reuniones de departamento', reu.filter(m => L.tipoReunion(m) === 'DEPTO').map(m => deMat(m, /^reuni[oó]n\s+(de\s+)?(departamento|depto\.?)\s+/i))), ...grupo('pie', 'Trabajo colaborativo PIE', reu.filter(m => L.tipoReunion(m) === 'PIE').map(m => deMat(m, /^trabajo colaborativo pie\s*[-–:]?\s*/i)))])(L.rutinaDe(f, { REUNION_FIJA: 1 })), ...grupo('ext', 'Reuniones externas', de('EXTERNAS').flatMap(deEv))];
+    const R = L.reunionesDia(f, evs), lineaFija = (e, m) => !e.hora && !e.espacio_id && !e.detalle && m ? [{ b: `${m.ini}-${m.fin}`, x: m.sala_id ? `(${txt(L.nombreEspacio(m.sala_id))})` : '' }] : [];
+    // reuniones: la de la semana (consejo, lineal o cambiada solo ese día) es su propia burbuja; la fija que cambia no se repite
+    const reus = L.ORDEN_REU.flatMap(([t, nombre]) => { const k = t === 'PIE' ? 'pie' : 'func'; return [...R.reu.filter(x => x.tipo === t).map(x => { const u = burbuja(k, x.e); u.ls = [...lineaFija(x.e, x.fija), ...u.ls]; return u; }),
+      ...grupo(k, nombre, R.fijas.filter(m => L.tipoReunion(m) === t).map(m => ({ b: m.ini, x: txt(L.tituloFija(m)) + (m.sala_id ? ` (${txt(L.nombreEspacio(m.sala_id))})` : '') })))]; });
+    return [...notas('FUNCIONARIOS'), ...R.otros.map(e => burbuja('func', e)), ...reus, ...grupo('ext', 'Reuniones externas', de('EXTERNAS').flatMap(deEv))];
   }) })).filter((f, n) => n < 2 || f.cells.some(c => c.length)); // reforzamiento y talleres: sub-filas alineadas, solo si hay
   if (filas.length > 2 && !filas[2].nombre) filas[2].nombre = 'Talleres y reforzamientos';
 

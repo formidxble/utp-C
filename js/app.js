@@ -144,6 +144,12 @@ const evChip = (e, edit, dup, mes) => mes ? `<div class="ev k-${kEv(e)}" ${ed() 
 // Burbuja que agrupa varias líneas de un mismo tipo en un día (notas, cumpleaños, reforzamiento, talleres, reuniones, externas).
 const grupo = (k, titulo, lineas) => lineas.length ? `<div class="ev grp k-${k}"><b class="gt">${titulo}</b>${lineas.join('')}</div>` : '';
 const linEv = e => `<div class="gl" ${ed() ? `data-drag="ev:${e.id}"` : ''} data-a="edit-ev" data-id="${e.id}">${e.hora && !horaEnTitulo(e) ? `<b>${esc(String(e.hora).replace('-', '–'))}</b> ` : ''}${esc(e.titulo)}${detalleHTML(e.detalle)}</div>`;
+// Reunión de un día con su propio título; si no trae horario ni líneas, muestra el horario y la sala de la reunión fija que cambia.
+const burbujaReu = ({ e, fija }, k) => { const lug = L.nombreEspacio(e.espacio_id), hr = e.hora && !horaEnTitulo(e) ? String(e.hora).replace('-', '–') : '';
+  const base = hr || lug ? `<div class="gl"><b>${esc(hr)}</b>${lug ? ` <span class="lug">(${esc(lug)})</span>` : ''}</div>` : !e.detalle && fija ? `<div class="gl"><b>${fija.ini}–${fija.fin}</b>${fija.sala_id ? ` <span class="lug">(${esc(L.nombreEspacio(fija.sala_id))})</span>` : ''}</div>` : '';
+  return `<div class="ev grp k-${k} reu" ${ed() ? `data-drag="ev:${e.id}"` : ''} data-a="edit-ev" data-id="${e.id}"><b class="gt">${esc(e.titulo)}</b>${base}${detalleHTML(e.detalle)}</div>`; };
+// Reunión fija dentro de su burbuja: al tocarla se elige cambiarla solo ese día o en todas las semanas.
+const linFija = (m, f) => `<div class="gl" ${ed() ? `data-a="cambiar-fija" data-id="${m.id}" data-f="${f}"` : 'data-a="nada"'}><b>${m.ini}</b> ${esc(L.tituloFija(m))}${m.sala_id ? ` <span class="lug">(${esc(L.nombreEspacio(m.sala_id))})</span>` : ''}</div>`;
 const linMat = (m, quita) => `<div class="gl" ${adm() ? `data-a="edit-mat" data-id="${m.id}"` : 'data-a="nada"'}><b>${m.ini}</b> ${esc(quita ? m.titulo.replace(quita, '') : m.titulo)}${m.sala_id ? ` <span class="lug">(${esc(L.nombreEspacio(m.sala_id))})</span>` : ''}</div>`;
 
 // Parte diario (formato de "situaciones del día" de Dirección): ausencias agrupadas por tipo con su reemplazo y los
@@ -279,7 +285,7 @@ function boletin(l) {
       } else if (barra === 'TALLERES') { const rut = L.rutinaDe(f, { REFORZAMIENTO: 1, TALLER_ACLE: 1 });
         b.push(...mat('Reforzamiento', rut.filter(m => m.categoria === 'REFORZAMIENTO')), ...mat('Talleres extraescolares', rut.filter(m => m.categoria === 'TALLER_ACLE')));
       } else {
-        de('FUNCIONARIOS').forEach(e => b.push(...ev(e, '•'))); const reu = L.rutinaDe(f, { REUNION_FIJA: 1 }); b.push(...mat('Consejo de profesores', reu.filter(m => L.tipoReunion(m) === 'CONSEJO')), ...mat('Reuniones lineales', reu.filter(m => L.tipoReunion(m) === 'LINEAL')), ...mat('Reuniones', reu.filter(m => L.tipoReunion(m) === 'GEN')), ...mat('Reuniones de departamento', reu.filter(m => L.tipoReunion(m) === 'DEPTO')), ...mat('Trabajo colaborativo PIE', reu.filter(m => L.tipoReunion(m) === 'PIE')));
+        de('FUNCIONARIOS').forEach(e => b.push(...ev(e, '•'))); const reu = L.reunionesDia(f, evs).fijas; for (const [t, nombre] of L.ORDEN_REU) b.push(...mat(nombre, reu.filter(m => L.tipoReunion(m) === t)));
         const x = de('EXTERNAS'); if (x.length) { b.push('   • Reuniones externas:'); x.forEach(e => b.push(...ev(e, '  -'))); }
       }
       if (b.length) ln.push(`  ${L.DIAS[i + 1].toUpperCase()} ${L.fechaCorta(f)}`, ...b);
@@ -313,14 +319,14 @@ function celdaSemana(f, i, barra, E, dups, cum) {
     const ref = barra === 'REF', rut = L.rutinaDe(f, ref ? { REFORZAMIENTO: 1 } : { TALLER_ACLE: 1 });
     h += ref ? grupo('ref', 'Reforzamiento', rut.map(m => linMat(m, /^reforzamiento\s+/i))) : grupo('tal', 'Talleres extraescolares', rut.map(m => linMat(m, /^taller(?:es)?\s+(de\s+)?/i)));
   } else {
-    const reu = L.rutinaDe(f, { REUNION_FIJA: 1 }), tipo = t => reu.filter(m => L.tipoReunion(m) === t), evT = t => de('FUNCIONARIOS').filter(e => L.tipoReunion(e) === t);
-    h += chips(de('FUNCIONARIOS').filter(e => !['CONSEJO', 'LINEAL'].includes(L.tipoReunion(e))));                 // 1. trabajo con funcionarios (amarillo pálido)
-    // consejo de profesores y reuniones lineales: una burbuja cada uno (las del calendario y las fijas), como el colaborativo PIE
-    h += E ? chips(evT('CONSEJO')) + grupo('func', 'Consejo de profesores', tipo('CONSEJO').map(m => linMat(m))) : grupo('func', 'Consejo de profesores', [...evT('CONSEJO').map(linEv), ...tipo('CONSEJO').map(m => linMat(m))]);
-    h += E ? chips(evT('LINEAL')) + grupo('func', 'Reuniones lineales', tipo('LINEAL').map(m => linMat(m))) : grupo('func', 'Reuniones lineales', [...evT('LINEAL').map(linEv), ...tipo('LINEAL').map(m => linMat(m))]);
-    h += grupo('func', 'Reuniones', tipo('GEN').map(m => linMat(m)));                                               // 2. otras reuniones fijas
-    h += grupo('func', 'Reuniones de departamento', tipo('DEPTO').map(m => linMat(m, /^reuni[oó]n\s+(de\s+)?(departamento|depto\.?)\s+/i))); // 3. departamentos del día
-    h += grupo('pie', 'Trabajo colaborativo PIE', tipo('PIE').map(m => linMat(m, /^trabajo colaborativo pie\s*[-–:]?\s*/i)));                // 4. colaborativo PIE (rosado)
+    const R = L.reunionesDia(f, evs);
+    h += chips(R.otros);                                                                                       // 1. trabajo con funcionarios (amarillo pálido)
+    // 2. reuniones: la del calendario (o la cambiada solo este día) es su propia burbuja con su título y sus líneas; la fija que cambia no se repite
+    for (const [t, nombre] of L.ORDEN_REU) {
+      const k = t === 'PIE' ? 'pie' : 'func', propias = R.reu.filter(x => x.tipo === t);
+      h += E ? chips(propias.map(x => x.e)) : propias.map(x => burbujaReu(x, k)).join('');
+      h += grupo(k, nombre, R.fijas.filter(m => L.tipoReunion(m) === t).map(m => linFija(m, f)));
+    }
     const ext = de('EXTERNAS'); h += E ? chips(ext) : grupo('ext', 'Reuniones externas', ext.map(linEv));         // 3. externas (gris)
   }
   const fija = barra === 'REF' || barra === 'TAL';
@@ -368,7 +374,7 @@ function vCal() {
   const evs = {}; for (const e of all('eventos')) if (!ui.area || e.area === ui.area) (evs[e.fecha] = evs[e.fecha] || []).push(e);
   do {
     for (let i = 0; i < 7; i++, d = L.addDias(d, 1)) {
-      const en = L.pd(d).getUTCMonth() === m, w = i === 0 && sems[d], list = L.eventosDe(d).filter(e => L.enMensual(e) && (!ui.area || e.area === ui.area)), rut = ui.rutMes && en && !ui.area ? L.rutinaDe(d, { TALLER_ACLE: 1, REFORZAMIENTO: 1, REUNION_FIJA: 1 }) : [];
+      const en = L.pd(d).getUTCMonth() === m, w = i === 0 && sems[d], list = L.eventosDe(d).filter(e => L.enMensual(e) && (!ui.area || e.area === ui.area)), rut = ui.rutMes && en && !ui.area ? (q => L.rutinaDe(d, { TALLER_ACLE: 1, REFORZAMIENTO: 1, REUNION_FIJA: 1 }).filter(m => m.categoria !== 'REUNION_FIJA' || q.has(m.id)))(new Set(L.reunionesDia(d).fijas.map(m => m.id))) : [];
       g += `<div class="cal-d ${en ? '' : 'out'} ${d === L.hoy() ? 'today' : ''} ${i > 4 ? 'we' : ''} ${en && !list.length && !rut.length ? 'vac' : ''}" data-drop="dia:${d}" data-a="nuevo-ev" data-f="${d}" data-m="SI"><div class="cal-n"><span>${L.pd(d).getUTCDate()}<em> ${L.DIAS[i + 1]}</em></span>${w ? `<i class="tag ${w.num ? 'blue' : 'gray'}">${w.num ? 'S' + w.num : 'Receso'}</i>` : ''}</div>${list.map(e => evChip(e, false, false, true)).join('')}${rut.length ? `<div class="rutbox"><span class="rutlbl">Rutina</span>${rut.map(rutChip).join('')}</div>` : ''}</div>`;
     }
   } while (L.pd(d).getUTCMonth() === m);
@@ -719,7 +725,7 @@ function mEvento(id, pre) {
   const e0 = get('eventos', id) || { fecha: ui.fecha, jornada: 'AMBAS', area: 'UTP', seccion: 'ESTUDIANTES', mensual: 'NO', ...pre }, e = { ...e0, seccion: L.seccionDe(e0), especial: L.esEspecial(e0) ? 'SI' : 'NO' };
   if (!ed() && !id) return;
   const n = EV_DET.filter(k => e[k] && !(k === 'area' && e.area === 'UTP')).length, abrir = !!pre && !!pre.espacio_id;
-  modal(id ? 'Editar evento' : 'Nuevo evento', `<form class="form" data-form="ev" data-id="${esc(id || '')}">${campos([
+  modal(id ? 'Editar evento' : 'Nuevo evento', `<form class="form" data-form="ev" data-id="${esc(id || '')}" ${!id && pre && pre.origen ? `data-origen="${esc(pre.origen)}"` : ''}>${campos([
     { k: 'titulo', label: 'Actividad', req: 1, ph: 'Ej.: Ensayo SIMCE 4° básicos' }, { k: 'fecha', label: 'Fecha', type: 'date', req: 1, w: 'half' }, { k: 'hora', label: 'Horario', ph: '09:00-10:30 (vacío = sin hora)', w: 'half', max: 20 },
     { k: 'seccion', label: 'Sección en la semana', type: 'seg', options: SEC_OPC },
     { k: 'especial', label: '', type: 'check', texto: 'Nota especial (plazo, feriado, cambio de horario): va primero y en rojo en su sección' },
@@ -793,7 +799,7 @@ function guardar(f) {
   const form0 = $(`[data-form=${f}]`); if (f === 'ev') syncDet(form0);
   const form = form0, o = leerForm(form), id = form.dataset.id;
   const falta = [...form.querySelectorAll('[required]')].find(el => !el.value.trim()); if (falta) { falta.focus(); return toast('Completa los campos obligatorios', 'err'); }
-  if (f === 'ev') { const prev = { ...(get('eventos', id) || { origen: 'App' }) }; delete prev.nota; delete prev.tipo; put('eventos', { ...prev, ...o, id: id || S.uid('EV') }); ui.fecha = o.fecha; if (ui.view === 'calendario') ui.mes = o.fecha.slice(0, 7); }
+  if (f === 'ev') { const prev = { ...(get('eventos', id) || { origen: form0.dataset.origen || 'App' }) }; delete prev.nota; delete prev.tipo; put('eventos', { ...prev, ...o, id: id || S.uid('EV') }); ui.fecha = o.fecha; if (ui.view === 'calendario') ui.mes = o.fecha.slice(0, 7); }
   else if (f === 'aus') {
     if (o.hasta && o.hasta < o.fecha) return toast('La fecha "hasta" es anterior al inicio', 'err');
     if (o.jornada === 'HORAS') { if (!(o.h_ini && o.h_fin && L.tmin(o.h_fin) > L.tmin(o.h_ini))) return toast('Indica la hora de inicio y de término de la ausencia', 'err'); o.jornada = o.h_ini + '-' + o.h_fin; }
@@ -931,7 +937,12 @@ const A = {
   'ir-aus': () => { if (irAus) { ui.fecha = L.proximoHabil(irAus); location.hash = '#hoy'; } },
   'nueva-susp': () => mSusp(), 'edit-susp': el => mSusp(el.dataset.id),
   'nueva-aus': () => mAusencia(), 'edit-aus': el => mAusencia(el.dataset.id), 'nuevo-ev': el => { if (ed()) mEvento('', { fecha: el.dataset.f, ...(el.dataset.j ? { jornada: el.dataset.j } : {}), ...(el.dataset.s ? { seccion: el.dataset.s } : {}), mensual: el.dataset.m === 'SI' ? 'SI' : 'NO', ...(el.dataset.e ? { espacio_id: el.dataset.e } : {}) }); }, 'edit-ev': el => mEvento(el.dataset.id),
-  'edit-mat': el => adm() ? mCrud('matriz', el.dataset.id) : null, 'edit-esp': el => mCrud('espacios', el.dataset.id), 'ver-esp': el => mEspacio(el.dataset.id), crud: el => mCrud(el.dataset.t, el.dataset.id),
+  'edit-mat': el => adm() ? mCrud('matriz', el.dataset.id) : null,
+  'cambiar-fija': el => { const m = get('matriz', el.dataset.id), f = el.dataset.f; if (!m || !ed()) return;
+    modal(m.titulo, `<p class="muted">${esc(L.DIAS[L.dow(f)])} ${L.fechaCorta(f)} · ${m.ini}–${m.fin}${m.sala_id ? ' · ' + esc(L.nombreEspacio(m.sala_id)) : ''}</p><p>Al cambiarla solo este día, la reunión de esa semana toma el <b>título</b> que escribas y sus <b>líneas</b> (detalle por horario); la reunión fija no se repite ese día.</p>`,
+      `<button class="btn dark" data-a="fija-dia" data-id="${esc(m.id)}" data-f="${f}">Cambiar solo el ${esc(L.DIAS[L.dow(f)].toLowerCase())} ${L.fechaCorta(f)}</button>${adm() ? `<button class="btn" data-a="edit-mat" data-id="${esc(m.id)}">Cambiar todas las semanas</button>` : ''}`); },
+  'fija-dia': el => { const m = get('matriz', el.dataset.id); if (!m) return; cerrarModal();
+    mEvento('', { fecha: el.dataset.f, titulo: m.titulo, hora: `${m.ini}-${m.fin}`, jornada: L.jornadaDe(m.ini), seccion: 'FUNCIONARIOS', mensual: 'NO', espacio_id: m.sala_id || '', origen: L.origenFija(m) }); }, 'edit-esp': el => mCrud('espacios', el.dataset.id), 'ver-esp': el => mEspacio(el.dataset.id), crud: el => mCrud(el.dataset.t, el.dataset.id),
   'edit-blq': el => mBloque(el.dataset.id), 'nuevo-blq': el => { const r = L.BLOQUES.find(x => x.c === el.dataset.c); mBloque('', { dia: +el.dataset.d, ini: r.i, fin: r.f, ...(ui.hTab === 'curso' ? { curso_id: ui.curso, sala_id: (get('cursos', ui.curso) || {}).sala_id } : { func_id: ui.func }) }); },
   guardar: el => guardar(el.dataset.f), borrar: el => borrar(el, el.dataset.f),
   duplicar: () => { const f = $('[data-form=ev]'); syncDet(f); const o = leerForm(f); put('eventos', { ...o, id: S.uid('EV'), fecha: L.addDias(o.fecha, 7) }); cerrarModal(); toast(`Duplicado al ${L.fechaCorta(L.addDias(o.fecha, 7))}`, 'ok'); },
