@@ -101,7 +101,7 @@ En `detalle`, las subsecciones se escriben `## E. Media` (una celda que empieza 
   *Generar parte de las 08:00* arma el texto y la tabla para Gmail o WhatsApp.
 - **Semana:** dos barras a lo ancho de los cinco días, como el PDF. Orden de las burbujas de cada día:
   - *Actividades estudiantes:* 1) **notas especiales** (rojo pálido), 2) **¡Feliz cumpleaños!**
-    (naranja), 3) **actividades** (azul), 4) **reforzamiento** (amarillo, una burbuja con todas sus líneas), 5) **talleres
+    (naranja), 3) **actividades** (azul), 4) **reforzamiento** (verde, una burbuja con todas sus líneas), 5) **talleres
     extraescolares** (celeste, una burbuja).
   - *Actividades funcionarios:* 0) **notas especiales** (rojo pálido), 1) **trabajo con funcionarios** (amarillo pálido), 2) **consejo de profesores** y
     **reuniones lineales** (una burbuja cada uno, con las del calendario y las fijas), 3) **reuniones de departamento** del día (una burbuja), 4) **trabajo colaborativo PIE** (rosado, una burbuja),
