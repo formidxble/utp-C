@@ -111,6 +111,11 @@ En `detalle`, las subsecciones se escriben `## E. Media` (una celda que empieza 
     Para cambiar cualquier reunión fija solo un día, tócala en la Semana → *Cambiar solo el …*: se abre un evento con su título,
     horario y sala para editar el título y agregar líneas (queda vinculado en `origen` = `Reunión fija · <id>`). *Cambiar todas las
     semanas* (solo administración) edita la matriz fija. Dentro de las burbujas fijas el título no repite el nombre de la burbuja.
+  - *Vigencia de las actividades fijas (talleres, reforzamientos, reuniones, usos de espacio):* cada una tiene `desde` y `hasta`
+    (vacíos = siempre) y `sin` (fechas en que no se hace). En la Semana, tocar una actividad fija → *Quitar solo esta semana*
+    (administración) la saca solo ese día. En *Actividades permanentes*, *Eliminar* pregunta: *Desde esa fecha en adelante*
+    (queda con `hasta` y las semanas anteriores la siguen mostrando) o *Todas las semanas* (se borra también hacia atrás). Las
+    que ya terminaron se ven con el botón *Terminadas*. Necesita el Apps Script republicado (columnas nuevas de la matriz).
   - *Talleres y reforzamientos:* al final del día, en dos sub-filas (reforzamiento y talleres) alineadas entre días.
   Las barras de sección son finas y discretas; mandan los días de la semana. Ya no hay franja de foco / consejo /
   reunión lineal. Los talleres se nombran sin la palabra "Taller" ("Ajedrez - 2° ciclo").

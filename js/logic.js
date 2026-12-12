@@ -357,7 +357,7 @@ export function colisiones(e) {
   if (!e.espacio_id || !e.fecha) return [];
   const [A, B] = rangoHoras(e), d = dow(e.fecha), out = [];
   for (const o of all('eventos')) if (o.id !== e.id && o.fecha === e.fecha && o.espacio_id === e.espacio_id) { const [a, b] = rangoHoras(o); if (a < B && b > A) out.push(`Evento: ${o.titulo} (${o.hora || o.jornada})`); }
-  for (const m of all('matriz')) if (m.sala_id === e.espacio_id && +m.dia === d && tmin(m.ini) < B && tmin(m.fin) > A) out.push(`Fijo: ${m.titulo} (${m.ini}–${m.fin})`);
+  for (const m of all('matriz')) if (m.sala_id === e.espacio_id && +m.dia === d && vigente(m, e.fecha) && tmin(m.ini) < B && tmin(m.fin) > A) out.push(`Fijo: ${m.titulo} (${m.ini}–${m.fin})`);
   const vistos = new Set();
   for (const b of all('bloques')) if (b.sala_id === e.espacio_id && +b.dia === d && b.tipo === 'CLASE' && tmin(b.ini) < B && tmin(b.fin) > A) { const k = b.curso_id + b.ini; if (!vistos.has(k)) { vistos.add(k); out.push(`Clase: ${b.curso_id || ''} ${b.detalle || ''} (${b.ini}–${b.fin})`); } }
   return out;
@@ -422,11 +422,14 @@ export function horaVisible(e) {
 // ---------- rutina semanal (matriz fija) en el calendario ----------
 const RE_SIN_CLASES = /\b(feriado|interferiado|vacaciones|receso|suspension de clases|sin clases)\b/;
 /** Actividades fijas que ocurren en una fecha: solo en semanas lectivas y no en días marcados como feriado. */
+export const sinFechas = m => String(m.sin || '').split(',').map(s => s.trim()).filter(Boolean);
+/** Si una actividad fija se hace en esa fecha: dentro de su vigencia (desde/hasta) y no quitada solo esa semana (sin). */
+export function vigente(m, fecha) { return (!m.desde || fecha >= m.desde) && (!m.hasta || fecha <= m.hasta) && !sinFechas(m).includes(fecha); }
 export function rutinaDe(fecha, cats) {
   const d = dow(fecha); if (d > 5) return [];
   const w = semanaDe(fecha); if (!w || !w.num) return [];
-  if (all('eventos').some(e => e.fecha === fecha && RE_SIN_CLASES.test(norm(e.titulo)))) return [];
-  return all('matriz').filter(m => +m.dia === d && (!cats || cats[m.categoria])).sort((a, b) => tmin(a.ini) - tmin(b.ini));
+  if (all('eventos').some(e => e.fecha === fecha && RE_SIN_CLASES.test(norm(e.titulo)) && !/^recuperacion\b/.test(norm(e.titulo)))) return []; // «Recuperación interferiado …» es día con clases
+  return all('matriz').filter(m => +m.dia === d && (!cats || cats[m.categoria]) && vigente(m, fecha)).sort((a, b) => tmin(a.ini) - tmin(b.ini));
 }
 
 // ---------- eventos: calendario mensual vs. detalle semanal ----------

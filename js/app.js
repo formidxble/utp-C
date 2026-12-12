@@ -149,7 +149,7 @@ const burbujaReu = ({ e, fija }, k) => { const lug = L.nombreEspacio(e.espacio_i
   return `<div class="ev grp k-${k} reu" ${ed() ? `data-drag="ev:${e.id}"` : ''} data-a="edit-ev" data-id="${e.id}"><b class="gt">${esc(e.titulo)}</b>${base}${detalleHTML(e.detalle)}</div>`; };
 // Reunión fija dentro de su burbuja: al tocarla se elige cambiarla solo ese día o en todas las semanas.
 const linFija = (m, f) => `<div class="gl" ${ed() ? `data-a="cambiar-fija" data-id="${m.id}" data-f="${f}"` : 'data-a="nada"'}><b>${m.ini}</b> ${esc(L.tituloFija(m))}${m.sala_id ? ` <span class="lug">(${esc(L.nombreEspacio(m.sala_id))})</span>` : ''}</div>`;
-const linMat = (m, quita) => `<div class="gl" ${adm() ? `data-a="edit-mat" data-id="${m.id}"` : 'data-a="nada"'}><b>${m.ini}</b> ${esc(quita ? m.titulo.replace(quita, '') : m.titulo)}${m.sala_id ? ` <span class="lug">(${esc(L.nombreEspacio(m.sala_id))})</span>` : ''}</div>`;
+const linMat = (m, quita, f) => `<div class="gl" ${adm() ? `data-a="cambiar-fija" data-id="${m.id}" data-f="${f}"` : 'data-a="nada"'}><b>${m.ini}</b> ${esc(quita ? m.titulo.replace(quita, '') : m.titulo)}${m.sala_id ? ` <span class="lug">(${esc(L.nombreEspacio(m.sala_id))})</span>` : ''}</div>`;
 
 // Parte diario (formato de "situaciones del día" de Dirección): ausencias agrupadas por tipo con su reemplazo y los
 // talleres del día. Un solo modelo de datos que se entrega como tabla (para pegar en Gmail), imagen PNG y texto (WhatsApp).
@@ -316,7 +316,7 @@ function celdaSemana(f, i, barra, E, dups, cum) {
     h += chips(de('ESTUDIANTES'));                                                                                 // 3. actividades (azul)
   } else if (barra === 'REF' || barra === 'TAL') { // al final del día, en sub-filas propias: así quedan alineados entre días
     const ref = barra === 'REF', rut = L.rutinaDe(f, ref ? { REFORZAMIENTO: 1 } : { TALLER_ACLE: 1 });
-    h += ref ? grupo('ref', 'Reforzamiento', rut.map(m => linMat(m, /^reforzamiento\s+/i))) : grupo('tal', 'Talleres extraescolares', rut.map(m => linMat(m, /^taller(?:es)?\s+(de\s+)?/i)));
+    h += ref ? grupo('ref', 'Reforzamiento', rut.map(m => linMat(m, /^reforzamiento\s+/i, f))) : grupo('tal', 'Talleres extraescolares', rut.map(m => linMat(m, /^taller(?:es)?\s+(de\s+)?/i, f)));
   } else {
     const R = L.reunionesDia(f, evs);
     h += chips(R.otros);                                                                                       // 1. trabajo con funcionarios (amarillo pálido)
@@ -393,11 +393,13 @@ function vHorarios() { return ({ esp: vEsp, mat: vMat, lic: vLic }[ui.hSec] || v
 
 /** Matriz de actividades permanentes: lo que se repite cada semana (talleres, reforzamientos, reuniones fijas). */
 function vMat() {
-  const cats = Object.entries(L.MATRIZ_CAT), ms = all('matriz').filter(m => !ui.matCat || m.categoria === ui.matCat);
+  const h = L.hoy(), term = m => !!m.hasta && m.hasta < h, nFin = all('matriz').filter(term).length;
+  const base = all('matriz').filter(m => ui.matFin ? term(m) : !term(m)), cats = Object.entries(L.MATRIZ_CAT), ms = base.filter(m => !ui.matCat || m.categoria === ui.matCat);
+  const vig = m => [m.desde && m.desde > h ? `Desde ${L.fechaCorta(m.desde)}` : '', m.hasta ? `Hasta ${L.fechaCorta(m.hasta)}` : '', L.sinFechas(m).filter(x => x >= L.lunesDe(h)).length ? `No se hace: ${L.sinFechas(m).filter(x => x >= L.lunesDe(h)).map(L.fechaCorta).join(', ')}` : ''].filter(Boolean).join(' · ');
   const col = d => { const l = ms.filter(m => +m.dia === d).sort((a, b) => L.tmin(a.ini) - L.tmin(b.ini));
-    return `<div class="mat-col"><div class="mat-h"><b>${L.DIAS[d]}</b>${adm() ? `<button class="ibtn sm" data-a="nueva-mat" data-d="${d}" data-c="${esc(ui.matCat || 'TALLER_ACLE')}" aria-label="Agregar actividad el ${L.DIAS[d]}">${ic('plus')}</button>` : ''}</div>${l.map(m => `<div class="mat-it k-${kRut(m)}" ${adm() ? `data-a="edit-mat" data-id="${m.id}"` : ''}><small>${m.ini}–${m.fin}</small><b>${esc(m.titulo)}</b>${m.sala_id || m.grupo ? `<small>${esc([L.nombreEspacio(m.sala_id), m.grupo].filter(Boolean).join(' · '))}</small>` : ''}</div>`).join('') || '<p class="muted sm">—</p>'}</div>`; };
-  return head('Actividades permanentes', 'Matriz semanal fija: se repite cada semana de clases (no en feriados ni recesos)', adm() ? `<button class="btn dark" data-a="nueva-mat" data-d="1" data-c="${esc(ui.matCat || 'TALLER_ACLE')}">${ic('plus')} Nueva actividad</button>` : '') + secTabs() +
-    `<div class="pills scroll"><button class="pill sm ${ui.matCat ? '' : 'on'}" data-a="mat-cat" data-v="">Todas<i>${all('matriz').length}</i></button>${cats.map(([k, n]) => `<button class="pill sm ${ui.matCat === k ? 'on' : ''}" data-a="mat-cat" data-v="${k}"><span class="dot k-${kRut({ categoria: k })}"></span>${n}<i>${all('matriz').filter(m => m.categoria === k).length}</i></button>`).join('')}</div>
+    return `<div class="mat-col"><div class="mat-h"><b>${L.DIAS[d]}</b>${adm() ? `<button class="ibtn sm" data-a="nueva-mat" data-d="${d}" data-c="${esc(ui.matCat || 'TALLER_ACLE')}" aria-label="Agregar actividad el ${L.DIAS[d]}">${ic('plus')}</button>` : ''}</div>${l.map(m => `<div class="mat-it k-${kRut(m)}" ${adm() ? `data-a="edit-mat" data-id="${m.id}"` : ''}><small>${m.ini}–${m.fin}</small><b>${esc(m.titulo)}</b>${m.sala_id || m.grupo ? `<small>${esc([L.nombreEspacio(m.sala_id), m.grupo].filter(Boolean).join(' · '))}</small>` : ''}${vig(m) ? `<small class="mat-vig">${esc(vig(m))}</small>` : ''}</div>`).join('') || '<p class="muted sm">—</p>'}</div>`; };
+  return head('Actividades permanentes', ui.matFin ? 'Actividades que ya terminaron: siguen apareciendo en las semanas en que se hicieron' : 'Matriz semanal fija: se repite cada semana de clases (no en feriados ni recesos)', adm() ? `<button class="btn dark" data-a="nueva-mat" data-d="1" data-c="${esc(ui.matCat || 'TALLER_ACLE')}">${ic('plus')} Nueva actividad</button>` : '') + secTabs() +
+    `<div class="pills scroll"><button class="pill sm ${ui.matCat ? '' : 'on'}" data-a="mat-cat" data-v="">Todas<i>${base.length}</i></button>${cats.map(([k, n]) => `<button class="pill sm ${ui.matCat === k ? 'on' : ''}" data-a="mat-cat" data-v="${k}"><span class="dot k-${kRut({ categoria: k })}"></span>${n}<i>${base.filter(m => m.categoria === k).length}</i></button>`).join('')}${nFin || ui.matFin ? `<span class="sep"></span><button class="pill sm ${ui.matFin ? 'on' : ''}" data-a="mat-fin">Terminadas<i>${nFin}</i></button>` : ''}</div>
      <div class="matg">${[1, 2, 3, 4, 5].map(col).join('')}</div>${adm() ? '<p class="muted sm">Toca una actividad para editarla o eliminarla.</p>' : ''}`;
 }
 
@@ -627,9 +629,9 @@ function vHor() {
 function ocupacion(id) {
   const o = {}, add = (dia, ini, fin, txt, k) => { const c = L.bloqueDe(ini, fin); if (!c) return; const key = c + '|' + dia; o[key] = o[key] || []; if (!o[key].some(x => x.txt === txt)) o[key].push({ txt, k }); };
   for (const b of all('bloques')) if (b.sala_id === id && b.tipo !== 'COLACION') add(+b.dia, b.ini, b.fin, b.tipo === 'CLASE' ? `${b.curso_id} · ${materia(b)}` : `${(L.TIPOS[b.tipo] || {}).n} · ${L.nombreCorto(fn(b.func_id))}`, (L.TIPOS[b.tipo] || {}).k);
-  for (const m of all('matriz')) if (m.sala_id === id) for (const B of L.BLOQUES) if (L.tmin(m.ini) < B.b && L.tmin(m.fin) > B.a) add(+m.dia, B.i, B.f, m.titulo, m.categoria === 'USO_ESPACIO' ? 'blue' : 'amber');
+  const l = lunes(); for (const m of all('matriz')) if (m.sala_id === id && L.vigente(m, L.addDias(l, +m.dia - 1))) for (const B of L.BLOQUES) if (L.tmin(m.ini) < B.b && L.tmin(m.fin) > B.a) add(+m.dia, B.i, B.f, m.titulo, m.categoria === 'USO_ESPACIO' ? 'blue' : 'amber');
   // reservas puntuales de la semana que se está viendo
-  const l = lunes(); for (let d = 1; d <= 5; d++) for (const r of L.reservasDe(L.addDias(l, d - 1), id)) for (const B of L.BLOQUES) if (L.tmin(r.ini) < B.b && L.tmin(r.fin) > B.a) add(d, B.i, B.f, `Reserva · ${r.curso_id || r.grupo || ''} ${r.actividad ? '· ' + r.actividad : ''}`.trim(), 'pink');
+  for (let d = 1; d <= 5; d++) for (const r of L.reservasDe(L.addDias(l, d - 1), id)) for (const B of L.BLOQUES) if (L.tmin(r.ini) < B.b && L.tmin(r.fin) > B.a) add(d, B.i, B.f, `Reserva · ${r.curso_id || r.grupo || ''} ${r.actividad ? '· ' + r.actividad : ''}`.trim(), 'pink');
   return o;
 }
 function vEsp() {
@@ -662,7 +664,7 @@ const ESQ = {
   espacios: { n: 'Espacios', cols: [['nombre', 'Espacio'], ['edificio', 'Edificio'], ['capacidad', 'Capacidad'], ['encargado', 'Encargado/a']], pre: 'SALA',
     f: () => [{ k: 'nombre', label: 'Nombre del espacio', req: 1 }, { k: 'edificio', label: 'Edificio / sector', type: 'select', options: Object.entries(L.EDIFICIOS) }, { k: 'ubicacion', label: 'Ubicación', ph: 'Ej.: 2° piso, pasillo norte', w: 'half' }, { k: 'orden', label: 'Orden en el edificio', type: 'number', w: 'half', hint: 'También se puede ordenar arrastrando en Espacios → Ordenar' }, { k: 'tipo', label: 'Tipo', w: 'half' }, { k: 'capacidad', label: 'Capacidad máxima', type: 'number', w: 'half' }, { k: 'encargado', label: 'Funcionario/a responsable', list: 'dl-func' }, { k: 'reservable', label: 'Los docentes pueden pedir este espacio', type: 'check', texto: 'Se puede reservar desde la vista de docentes' }] },
   matriz: { n: 'Matriz fija', cols: [['titulo', 'Actividad'], ['categoria', 'Categoría'], ['dia', 'Día'], ['ini', 'Inicio'], ['fin', 'Fin']], pre: 'REC',
-    f: () => [{ k: 'titulo', label: 'Actividad', req: 1 }, { k: 'categoria', label: 'Categoría', type: 'select', options: Object.entries(L.MATRIZ_CAT) }, { k: 'dia', label: 'Día', type: 'select', options: [1, 2, 3, 4, 5].map(d => [d, L.DIAS[d]]), w: 'third' }, { k: 'ini', label: 'Inicio', type: 'time', w: 'third' }, { k: 'fin', label: 'Fin', type: 'time', w: 'third' }, { k: 'grupo', label: 'Ciclo / departamento', w: 'half' }, { k: 'sala_id', label: 'Espacio', type: 'select', options: optEsp(), w: 'half' }, { k: 'participantes', label: 'Participantes', type: 'textarea' }] },
+    f: () => [{ k: 'titulo', label: 'Actividad', req: 1 }, { k: 'categoria', label: 'Categoría', type: 'select', options: Object.entries(L.MATRIZ_CAT) }, { k: 'dia', label: 'Día', type: 'select', options: [1, 2, 3, 4, 5].map(d => [d, L.DIAS[d]]), w: 'third' }, { k: 'ini', label: 'Inicio', type: 'time', w: 'third' }, { k: 'fin', label: 'Fin', type: 'time', w: 'third' }, { k: 'grupo', label: 'Ciclo / departamento', w: 'half' }, { k: 'sala_id', label: 'Espacio', type: 'select', options: optEsp(), w: 'half' }, { k: 'participantes', label: 'Participantes', type: 'textarea' }, { k: 'desde', label: 'Desde (vacío = desde siempre)', type: 'date', w: 'half' }, { k: 'hasta', label: 'Hasta (vacío = sin término)', type: 'date', w: 'half' }, { k: 'sin', label: 'Semanas en que no se hace (fechas AAAA-MM-DD, separadas por coma)', ph: 'Ej.: 2026-12-16' }] },
   cumpleanos: { n: 'Cumpleaños', cols: [['nombre', 'Nombre'], ['dia', 'Día'], ['_mes', 'Mes']], pre: 'CU',
     f: () => [{ k: 'nombre', label: 'Nombre', req: 1, list: 'dl-func' }, { k: 'dia', label: 'Día', type: 'number', req: 1, w: 'half' }, { k: 'mes', label: 'Mes', type: 'select', options: L.MESES.map((m, i) => [i + 1, m]), w: 'half' }] },
   semanas: { n: 'Semanas lectivas', cols: [['_num', 'N°'], ['inicio', 'Inicio'], ['fin', 'Término'], ['tipo', 'Tipo'], ['semestre', 'Sem.'], ['etiqueta', 'Etiqueta']], pre: 'W',
@@ -838,7 +840,16 @@ function guardar(f) {
   }
   cerrarModal(); toast('Guardado', 'ok');
 }
+/** Eliminar una actividad fija: desde una fecha en adelante (las semanas anteriores la conservan) o todas sus semanas. */
+function mFinMat(id) {
+  const m = get('matriz', id); if (!m) return; const h = L.hoy();
+  modal('Eliminar · ' + m.titulo, `<p>¿Desde cuándo deja de hacerse? Las semanas anteriores la siguen mostrando (Semana, Calendario, PDF).</p>
+    <div class="form"><div class="fld"><label for="fin-desde">Deja de hacerse desde</label><input type="date" id="fin-desde" name="fin-desde" value="${h}"></div></div>
+    <p class="muted sm">«Todas las semanas» la borra también de las semanas pasadas.</p>`,
+    `<button class="btn danger" data-a="fin-mat" data-v="todas" data-id="${esc(id)}">Todas las semanas</button><span class="grow"></span><button class="btn dark" data-a="fin-mat" data-id="${esc(id)}">Desde esa fecha en adelante</button>`);
+}
 function borrar(btn, f) {
+  { const fm = $(`[data-form=${f}]`); if (fm && fm.dataset.t === 'matriz' && fm.dataset.id) return mFinMat(fm.dataset.id); }
   if (!btn.dataset.ok) { btn.dataset.ok = 1; btn.textContent = '¿Seguro? Toca de nuevo'; setTimeout(() => { if (btn.isConnected) { delete btn.dataset.ok; btn.textContent = 'Eliminar'; } }, 3500); return; }
   const form = $(`[data-form=${f}]`), t = { susp: 'suspensiones', ev: 'eventos', aus: 'ausencias', blq: 'bloques', cum: 'cumpleanos', pry: 'proyectos', tar: 'tareas', crud: form.dataset.t }[f];
   if (!P.puedeBorrar(t, form.dataset.id)) return;
@@ -936,10 +947,19 @@ const A = {
   'ir-aus': () => { if (irAus) { ui.fecha = L.proximoHabil(irAus); location.hash = '#hoy'; } },
   'nueva-susp': () => mSusp(), 'edit-susp': el => mSusp(el.dataset.id),
   'nueva-aus': () => mAusencia(), 'edit-aus': el => mAusencia(el.dataset.id), 'nuevo-ev': el => { if (ed()) mEvento('', { fecha: el.dataset.f, ...(el.dataset.j ? { jornada: el.dataset.j } : {}), ...(el.dataset.s ? { seccion: el.dataset.s } : {}), mensual: el.dataset.m === 'SI' ? 'SI' : 'NO', ...(el.dataset.e ? { espacio_id: el.dataset.e } : {}) }); }, 'edit-ev': el => mEvento(el.dataset.id),
-  'edit-mat': el => adm() ? mCrud('matriz', el.dataset.id) : null,
+  'edit-mat': el => adm() ? mCrud('matriz', el.dataset.id) : null, 'mat-fin': () => { ui.matFin = !ui.matFin; },
   'cambiar-fija': el => { const m = get('matriz', el.dataset.id), f = el.dataset.f; if (!m || !ed()) return;
-    modal(m.titulo, `<p class="muted">${esc(L.DIAS[L.dow(f)])} ${L.fechaCorta(f)} · ${m.ini}–${m.fin}${m.sala_id ? ' · ' + esc(L.nombreEspacio(m.sala_id)) : ''}</p><p>Al cambiarla solo este día, la reunión de esa semana toma el <b>título</b> que escribas y sus <b>líneas</b> (detalle por horario); la reunión fija no se repite ese día.</p>`,
-      `<button class="btn dark" data-a="fija-dia" data-id="${esc(m.id)}" data-f="${f}">Cambiar solo el ${esc(L.DIAS[L.dow(f)].toLowerCase())} ${L.fechaCorta(f)}</button>${adm() ? `<button class="btn" data-a="edit-mat" data-id="${esc(m.id)}">Cambiar todas las semanas</button>` : ''}`); },
+    const reu = m.categoria === 'REUNION_FIJA', dia = `${L.DIAS[L.dow(f)].toLowerCase()} ${L.fechaCorta(f)}`;
+    modal(m.titulo, `<p class="muted">${esc(L.DIAS[L.dow(f)])} ${L.fechaCorta(f)} · ${m.ini}–${m.fin}${m.sala_id ? ' · ' + esc(L.nombreEspacio(m.sala_id)) : ''}</p>${reu ? `<p>Al cambiarla solo este día, la reunión de esa semana toma el <b>título</b> que escribas y sus <b>líneas</b> (detalle por horario); la reunión fija no se repite ese día.</p>` : ''}${adm() ? `<p><b>Quitar solo esta semana</b> la saca del ${esc(dia)}; las demás semanas siguen igual. Para que deje de hacerse, usa <b>${reu ? 'Cambiar' : 'Editar'} todas las semanas</b> → Eliminar.</p>` : ''}`,
+      `${adm() ? `<button class="btn danger" data-a="fija-quitar" data-id="${esc(m.id)}" data-f="${f}">Quitar solo esta semana</button>` : ''}<span class="grow"></span>${reu ? `<button class="btn dark" data-a="fija-dia" data-id="${esc(m.id)}" data-f="${f}">Cambiar solo el ${esc(dia)}</button>` : ''}${adm() ? `<button class="btn" data-a="edit-mat" data-id="${esc(m.id)}">${reu ? 'Cambiar' : 'Editar'} todas las semanas</button>` : ''}`); },
+  'fija-quitar': el => { const m = get('matriz', el.dataset.id), f = el.dataset.f; if (!m || !adm()) return; ultimo = { t: 'matriz', r: { ...m } };
+    put('matriz', { ...m, sin: [...new Set([...L.sinFechas(m), f])].sort().join(',') }); cerrarModal(); toast(`Quitada solo el ${L.fechaCorta(f)}`, '', ['Deshacer', 'deshacer']); },
+  'fin-mat': el => { const m = get('matriz', el.dataset.id); if (!m || !adm()) return; ultimo = { t: 'matriz', r: { ...m } };
+    if (el.dataset.v === 'todas') { del('matriz', m.id); cerrarModal(); return toast('Eliminada de todas las semanas', '', ['Deshacer', 'deshacer']); }
+    const d = ($('[name=fin-desde]') || {}).value; if (!d) return toast('Elige desde qué fecha deja de hacerse', 'err');
+    const hasta = L.addDias(d, -1);
+    if (m.desde && hasta < m.desde) { del('matriz', m.id); cerrarModal(); return toast('No alcanzó a hacerse: eliminada', '', ['Deshacer', 'deshacer']); }
+    put('matriz', { ...m, hasta, sin: L.sinFechas(m).filter(x => x <= hasta).join(',') }); cerrarModal(); toast(`Deja de hacerse desde el ${L.fechaCorta(d)}; las semanas anteriores la siguen mostrando`, 'ok', ['Deshacer', 'deshacer']); },
   'fija-dia': el => { const m = get('matriz', el.dataset.id); if (!m) return; cerrarModal();
     mEvento('', { fecha: el.dataset.f, titulo: m.titulo, hora: `${m.ini}-${m.fin}`, jornada: L.jornadaDe(m.ini), seccion: 'FUNCIONARIOS', mensual: 'NO', espacio_id: m.sala_id || '', origen: L.origenFija(m) }); }, 'edit-esp': el => mCrud('espacios', el.dataset.id), 'ver-esp': el => mEspacio(el.dataset.id), crud: el => mCrud(el.dataset.t, el.dataset.id),
   'edit-blq': el => mBloque(el.dataset.id), 'nuevo-blq': el => { const r = L.BLOQUES.find(x => x.c === el.dataset.c); mBloque('', { dia: +el.dataset.d, ini: r.i, fin: r.f, ...(ui.hTab === 'curso' ? { curso_id: ui.curso, sala_id: (get('cursos', ui.curso) || {}).sala_id } : { func_id: ui.func }) }); },
